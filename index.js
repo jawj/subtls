@@ -978,6 +978,7 @@ async function makeClientHello(host, publicKey, sessionId, useSNI = true, protoc
   const endSigsExt = h.writeLengthUint16(0);
   const endSigs = h.writeLengthUint16(0);
   h.writeUint16(1027, 0);
+  h.writeUint16(1283, 0);
   h.writeUint16(2052, 0);
   endSigs();
   endSigsExt();
@@ -2573,6 +2574,10 @@ async function parseEncryptedHandshake(host, hs, serverSecret, hellos, rootCerts
   if (sigType === 1027) {
     const [endSignature] = await hs.expectLengthUint16();
     await ecdsaVerify(hs, userCert.publicKey.all, certVerifySignedData, "P-256", "SHA-256");
+    endSignature();
+  } else if (sigType === 1283) {
+    const [endSignature] = await hs.expectLengthUint16();
+    await ecdsaVerify(hs, userCert.publicKey.all, certVerifySignedData, "P-384", "SHA-384");
     endSignature();
   } else if (sigType === 2052) {
     const [endSignature, signatureRemaining] = await hs.expectLengthUint16();

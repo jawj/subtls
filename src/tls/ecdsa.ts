@@ -4,7 +4,13 @@ import { ASN1Bytes } from '../util/asn1bytes';
 import { universalTypeInteger } from './certUtils';
 import cs from '../util/cryptoProxy';
 
-export async function ecdsaVerify(sb: ASN1Bytes /* signature */, publicKey: Uint8Array<ArrayBuffer>, signedData: Uint8Array<ArrayBuffer>, namedCurve: 'P-256' | 'P-384', hash: 'SHA-256' | 'SHA-384') {
+export async function ecdsaVerify(
+  sb: ASN1Bytes /* signature */,
+  publicKey: Uint8Array<ArrayBuffer>,
+  signedData: Uint8Array<ArrayBuffer>,
+  namedCurve: 'P-256' | 'P-384',
+  hash: 'SHA-256' | 'SHA-384'
+) {
   const [endSigDer] = await sb.expectASN1Sequence();
 
   await sb.expectUint8(universalTypeInteger, chatty && 'integer: signature — r');

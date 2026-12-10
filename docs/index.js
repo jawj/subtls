@@ -966,6 +966,7 @@ async function makeClientHello(host, publicKey, sessionId, useSNI = true, protoc
   const endSigsExt = h.writeLengthUint16("signature algorithms data");
   const endSigs = h.writeLengthUint16("signature algorithms");
   h.writeUint16(1027, "algorithm: ecdsa_secp256r1_sha256");
+  h.writeUint16(1283, "algorithm: ecdsa_secp384r1_sha384");
   h.writeUint16(2052, "algorithm: rsa_pss_rsae_sha256");
   endSigs();
   endSigsExt();
@@ -2670,6 +2671,11 @@ async function parseEncryptedHandshake(host, hs, serverSecret, hellos, rootCerts
     hs.comment("signature type ECDSA-SECP256R1-SHA256");
     const [endSignature] = await hs.expectLengthUint16();
     await ecdsaVerify(hs, userCert.publicKey.all, certVerifySignedData, "P-256", "SHA-256");
+    endSignature();
+  } else if (sigType === 1283) {
+    hs.comment("signature type ECDSA-SECP384R1-SHA384");
+    const [endSignature] = await hs.expectLengthUint16();
+    await ecdsaVerify(hs, userCert.publicKey.all, certVerifySignedData, "P-384", "SHA-384");
     endSignature();
   } else if (sigType === 2052) {
     hs.comment("signature type RSA-PSS-RSAE-SHA256");

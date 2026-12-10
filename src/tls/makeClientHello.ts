@@ -75,6 +75,7 @@ export default async function makeClientHello(host: string, publicKey: Uint8Arra
   const endSigsExt = h.writeLengthUint16(chatty && 'signature algorithms data');
   const endSigs = h.writeLengthUint16(chatty && 'signature algorithms');
   h.writeUint16(0x0403, chatty && 'algorithm: ecdsa_secp256r1_sha256');
+  h.writeUint16(0x0503, chatty && 'algorithm: ecdsa_secp384r1_sha384');
   h.writeUint16(0x0804, chatty && 'algorithm: rsa_pss_rsae_sha256');
   endSigs();
   endSigsExt();

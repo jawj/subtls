@@ -174,6 +174,12 @@ export async function parseEncryptedHandshake(
     await ecdsaVerify(hs, userCert.publicKey.all, certVerifySignedData, 'P-256', 'SHA-256');
     endSignature();
 
+  } else if (sigType === 0x0503) {
+    chatty && hs.comment('signature type ECDSA-SECP384R1-SHA384');  // https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.3
+    const [endSignature] = await hs.expectLengthUint16();
+    await ecdsaVerify(hs, userCert.publicKey.all, certVerifySignedData, 'P-384', 'SHA-384');
+    endSignature();
+
   } else if (sigType === 0x0804) {
     chatty && hs.comment('signature type RSA-PSS-RSAE-SHA256');
     const [endSignature, signatureRemaining] = await hs.expectLengthUint16();
