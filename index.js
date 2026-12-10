@@ -1193,6 +1193,12 @@ var DNOIDMap = {
   "1.2.840.113549.1.9.1": "MAIL",
   "2.5.4.5": "SERIALNUMBER"
 };
+var keyOIDMap = {
+  "1.2.840.10045.2.1": "ECPublicKey",
+  "1.2.840.10045.3.1.7": "secp256r1",
+  "1.3.132.0.34": "secp384r1",
+  "1.2.840.113549.1.1.1": "RSAES-PKCS1-v1_5"
+};
 function intFromBitString(bs) {
   const { length } = bs;
   if (length > 4) throw new Error(`Bit string length ${length} would overflow JS bit operators`);
@@ -2316,8 +2322,9 @@ key usage (${this.keyUsage.critical ? "critical" : "non-critical"}): ` + [...thi
 extended key usage: TLS server \u2014 ${this.extKeyUsage.serverTls}, TLS client \u2014 ${this.extKeyUsage.clientTls}` :
     "") + (this.basicConstraints ? `
 basic constraints (${this.basicConstraints.critical ? "critical" : "non-critical"}): CA \u2014 ${this.basicConstraints.
-    ca}, path length \u2014 ${this.basicConstraints.pathLength}` : "") + "\nsignature algorithm: " + descriptionForAlgorithm(
-    algorithmWithOID(this.algorithm));
+    ca}, path length \u2014 ${this.basicConstraints.pathLength}` : "") + "\nkey: " + this.publicKey.identifiers.
+    map((i) => keyOIDMap[i] ?? "[unknown]").join(", ") + "\nsignature algorithm: " + descriptionForAlgorithm(algorithmWithOID(
+    this.algorithm));
   }
   toJSON() {
     return {

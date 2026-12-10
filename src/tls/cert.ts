@@ -124,31 +124,8 @@ export class Cert {
       cert.issuer = await readSeqOfSetOfSeq(cb, chatty && 'issuer');
 
       // validity
-      // let notBefore, notAfter;
       const [endValiditySeq] = await cb.expectASN1Sequence(chatty && 'validity');
-
-      // const startTimeType = await cb.readUint8();
-      // if (startTimeType === universalTypeUTCTime) {
-      //   chatty && cb.comment('UTC time (not before)');
-      //   notBefore = await cb.readASN1UTCTime();
-      // } else if (startTimeType === universalTypeGeneralizedTime) {
-      //   chatty && cb.comment('generalized time (not before)');
-      //   notBefore = await cb.readASN1GeneralizedTime();
-      // } else {
-      //   throw new Error(`Unexpected validity start type 0x${hexFromU8([startTimeType])}`);
-      // }
       const notBefore = await cb.readASN1Time(chatty && 'not valid before');
-
-      // const endTimeType = await cb.readUint8();
-      // if (endTimeType === universalTypeUTCTime) {
-      //   chatty && cb.comment('UTC time (not after)');
-      //   notAfter = await cb.readASN1UTCTime();
-      // } else if (endTimeType === universalTypeGeneralizedTime) {
-      //   chatty && cb.comment('generalized time (not after)');
-      //   notAfter = await cb.readASN1GeneralizedTime();
-      // } else {
-      //   throw new Error(`Unexpected validity end type 0x${hexFromU8([endTimeType])}`);
-      // }
       const notAfter = await cb.readASN1Time(chatty && 'not valid after');
 
       cert.validityPeriod = { notBefore, notAfter };
@@ -490,6 +467,7 @@ export class Cert {
       (this.extKeyUsage ? `\nextended key usage: TLS server — ${this.extKeyUsage.serverTls}, TLS client — ${this.extKeyUsage.clientTls}` : '') +
       (this.basicConstraints ? `\nbasic constraints (${this.basicConstraints.critical ? 'critical' : 'non-critical'}): ` +
         `CA — ${this.basicConstraints.ca}, path length — ${this.basicConstraints.pathLength}` : '') +
+      '\nkey: ' + this.publicKey.identifiers.map(i => keyOIDMap[i] ?? '[unknown]').join(', ') +
       '\nsignature algorithm: ' + descriptionForAlgorithm(algorithmWithOID(this.algorithm));
   }
 
