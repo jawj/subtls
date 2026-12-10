@@ -22,7 +22,7 @@ export async function startTls(
   rootCertsDatabase: RootCertsDatabase | string,
   networkRead: (bytes: number) => Promise<Uint8Array<ArrayBuffer> | undefined>,
   networkWrite: (data: Uint8Array<ArrayBuffer>) => void,
-  { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData }: {
+  { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData, keyExchangeCurve }: {
     useSNI?: boolean,
     protocolsForALPN?: string[],
     requireServerTlsExtKeyUsage?: boolean,
@@ -30,21 +30,24 @@ export async function startTls(
     writePreData?: Uint8Array<ArrayBuffer>,
     expectPreData?: Uint8Array<ArrayBuffer>,
     commentPreData?: string,
+    keyExchangeCurve?: 'P-256' | 'P-384',
   } = {}
 ) {
   useSNI ??= true;
   requireServerTlsExtKeyUsage ??= true;
   requireDigitalSigKeyUsage ??= true;
+  keyExchangeCurve ??= 'P-256';
 
   if (typeof rootCertsDatabase === 'string') rootCertsDatabase = await TrustedCert.databaseFromPEM(rootCertsDatabase);
 
-  const ecdhKeys = await cs.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey', 'deriveBits']);
+  const ecdhKeys = await cs.generateKey({ name: 'ECDH', namedCurve: keyExchangeCurve }, true, ['deriveKey', 'deriveBits']);
   const rawPublicKeyBuffer = await cs.exportKey('raw', ecdhKeys.publicKey);
   const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
 
   if (chatty) {
     const privateKeyJWK = await cs.exportKey('jwk', ecdhKeys.privateKey);
-    log('We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve [P-256](https://neuromancer.sk/std/nist/P-256). The private key, d, is simply a 256-bit integer picked at random:');
+    const bits = keyExchangeCurve === 'P-384' ? 384 : 256;
+    log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve [${keyExchangeCurve}](https://neuromancer.sk/std/nist/${keyExchangeCurve}). The private key, d, is simply a ${bits}-bit integer picked at random:`);
     log(...highlightColonList('d: ' + hexFromU8(fromBase64(privateKeyJWK.d!, { alphabet: 'base64url' }))));
     log('The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It’s identified by coordinates x and y.');
     log(...highlightColonList('x: ' + hexFromU8(fromBase64(privateKeyJWK.x!, { alphabet: 'base64url' }))));
@@ -57,7 +60,7 @@ export async function startTls(
   const sessionId = new Uint8Array(32);
   await getRandomValues(sessionId);
 
-  const clientHello = await makeClientHello(host, rawPublicKey, sessionId, useSNI, protocolsForALPN);
+  const clientHello = await makeClientHello(host, rawPublicKey, sessionId, useSNI, protocolsForALPN, keyExchangeCurve);
   chatty && log(...highlightBytes(clientHello.commentedString(), LogColours.client));
   const clientHelloData = clientHello.array();
   const initialData = writePreData ? concat(writePreData, clientHelloData) : clientHelloData;
@@ -72,7 +75,7 @@ export async function startTls(
 
   // parse server hello
   const serverHello = bytesFromTlsRecords(networkRead, RecordType.Handshake);
-  const serverPublicKey = await parseServerHello(serverHello, sessionId);
+  const serverPublicKey = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
   chatty && log(appendLog, ...highlightBytes(serverHello.commentedString(false), LogColours.server));
 
   // parse dummy cipher change
@@ -87,13 +90,13 @@ export async function startTls(
   const clientHelloContent = clientHelloData.subarray(5);  // cut off the 5-byte record header
   const serverHelloContent = serverHello.array();    // 5-byte record header is already excluded
   const hellos = concat(clientHelloContent, serverHelloContent);
-  const handshakeKeys = await getHandshakeKeys(serverPublicKey, ecdhKeys.privateKey, hellos, 256, 16);  // would be 384, 32 for AES256_SHA384
+  const handshakeKeys = await getHandshakeKeys(serverPublicKey, ecdhKeys.privateKey, hellos, keyExchangeCurve, 256, 16);  // would be 384, 32 for AES256_SHA384
   const serverHandshakeKey = await cs.importKey('raw', handshakeKeys.serverHandshakeKey, { name: 'AES-GCM' }, false, ['decrypt']);
   const handshakeDecrypter = new Crypter('decrypt', serverHandshakeKey, handshakeKeys.serverHandshakeIV);
   const clientHandshakeKey = await cs.importKey('raw', handshakeKeys.clientHandshakeKey, { name: 'AES-GCM' }, false, ['encrypt']);
   const handshakeEncrypter = new Crypter('encrypt', clientHandshakeKey, handshakeKeys.clientHandshakeIV);
 
-  // parse encyrpted handshake
+  // parse encrypted handshake
   chatty && log('The server continues by sending one or more encrypted records containing the rest of its handshake messages. These include the ‘certificate verify’ message, which we check on the spot, and the full certificate chain, which we verify a bit later on:');
   const handshakeBytes = bytesFromEncryptedTlsRecords(networkRead, handshakeDecrypter, RecordType.Handshake);
   const { handshakeData: serverHandshake, clientCertRequested, userCert, protocolFromALPN } = await parseEncryptedHandshake(

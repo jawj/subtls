@@ -8,18 +8,20 @@ export async function getHandshakeKeys(
   serverPublicKey: Uint8Array<ArrayBuffer>,
   privateKey: CryptoKey,
   hellos: Uint8Array<ArrayBuffer>,
+  keyExchangeCurve: 'P-256' | 'P-384',
   hashBits: 256 | 384,
   keyLength: 16 | 32,  // 16 for AES128, 32 for AES256
 ) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
 
-  const publicKey = await cs.importKey('raw', serverPublicKey, { name: 'ECDH', namedCurve: 'P-256' }, false /* extractable */, []);
-  const sharedSecretBuffer = await cs.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
+  const publicKey = await cs.importKey('raw', serverPublicKey, { name: 'ECDH', namedCurve: keyExchangeCurve }, false /* extractable */, []);
+  const sharedSecretBits = { 'P-256': 256, 'P-384': 384 }[keyExchangeCurve];
+  const sharedSecretBuffer = await cs.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, sharedSecretBits);
   const sharedSecret = new Uint8Array(sharedSecretBuffer);
   chatty && log(...highlightColonList('shared secret (via ECDH): ' + hexFromU8(sharedSecret)));
 
-  const hellosHashBuffer = await cs.digest('SHA-256', hellos);
+  const hellosHashBuffer = await cs.digest(`SHA-${hashBits}`, hellos);
   const hellosHash = new Uint8Array(hellosHashBuffer);
   chatty && log(...highlightColonList('hellos hash: ' + hexFromU8(hellosHash)));
 

@@ -1,8 +1,16 @@
 import { Bytes } from '../util/bytes';
 import { getRandomValues } from '../util/cryptoRandom';
 
-export default async function makeClientHello(host: string, publicKey: Uint8Array, sessionId: Uint8Array, useSNI = true, protocolsForALPN?: string[]) {
+export default async function makeClientHello(
+  host: string,
+  publicKey: Uint8Array,
+  sessionId: Uint8Array,
+  useSNI = true,
+  protocolsForALPN?: string[],
+  keyExchangeCurve: 'P-256' | 'P-384' = 'P-256',
+) {
   const h = new Bytes();
+  const keyExchangeCode = { 'P-256': 0x0017, 'P-384': 0x0018 }[keyExchangeCurve];
 
   h.writeUint8(0x16, chatty && 'record type: handshake');
   h.writeUint16(0x0301, chatty && 'TLS legacy record version 1.0 ([RFC 8446 §5.1](https://datatracker.ietf.org/doc/html/rfc8446#section-5.1))');
@@ -67,7 +75,7 @@ export default async function makeClientHello(host: string, publicKey: Uint8Arra
   h.writeUint16(0x000a, chatty && 'extension type: supported groups for key exchange ([RFC 8446 §4.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))');
   const endGroupsExt = h.writeLengthUint16(chatty && 'groups data');
   const endGroups = h.writeLengthUint16(chatty && 'groups');
-  h.writeUint16(0x0017, chatty && 'group: elliptic curve secp256r1');
+  h.writeUint16(keyExchangeCode, chatty && `group: elliptic curve ${keyExchangeCurve}`);
   endGroups();
   endGroupsExt();
 
@@ -90,19 +98,23 @@ export default async function makeClientHello(host: string, publicKey: Uint8Arra
   h.writeUint16(0x0033, chatty && 'extension type: key share ([RFC 8446 §4.2.8](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8))');
   const endKeyShareExt = h.writeLengthUint16(chatty && 'key share data');
   const endKeyShares = h.writeLengthUint16(chatty && 'key shares');
-  h.writeUint16(0x0017, chatty && 'secp256r1 (NIST P-256) key share ([RFC 8446 §4.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))');
+
+  h.writeUint16(keyExchangeCode, chatty && `NIST ${keyExchangeCurve} key share ([RFC 8446 §4.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))`);
   const endKeyShare = h.writeLengthUint16(chatty && 'key share');
   if (chatty) {
     h.writeUint8(publicKey[0], 'legacy point format: always 4, which means uncompressed ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 §5.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))');
-    h.writeBytes(publicKey.subarray(1, 33));
+    const yCoordStart = { 'P-256': 33, 'P-384': 49 }[keyExchangeCurve];
+    const yCoordEnd = { 'P-256': 65, 'P-384': 97 }[keyExchangeCurve];
+    h.writeBytes(publicKey.subarray(1, yCoordStart));
     h.comment('x coordinate');
-    h.writeBytes(publicKey.subarray(33, 65));
+    h.writeBytes(publicKey.subarray(yCoordStart, yCoordEnd));
     h.comment('y coordinate');
 
   } else {
     h.writeBytes(publicKey);
   }
   endKeyShare();
+
   endKeyShares();
   endKeyShareExt();
 

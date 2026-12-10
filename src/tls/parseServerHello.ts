@@ -2,7 +2,7 @@ import { concat, equal } from '../util/array';
 import { Bytes } from '../util/bytes';
 import { hexFromU8 } from '../util/hex';
 
-export default async function parseServerHello(h: Bytes, sessionId: Uint8Array) {
+export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, keyExchangeCurve: 'P-256' | 'P-384' = 'P-256') {
   let serverPublicKey;
   let tlsVersionSpecified;
 
@@ -45,15 +45,18 @@ export default async function parseServerHello(h: Bytes, sessionId: Uint8Array) 
         break;
 
       case 0x0033: {
-        await h.expectUint16(0x0017, chatty && 'key share type: secp256r1 (NIST P-256)');
+        const keyExchangeCode = { 'P-256': 0x0017, 'P-384': 0x0018 }[keyExchangeCurve];
+        const keyShareExpectedLength = { 'P-256': 65, 'P-384': 97 }[keyExchangeCurve];
+        const keyCoordLength = { 'P-256': 32, 'P-384': 48 }[keyExchangeCurve];
+        await h.expectUint16(keyExchangeCode, chatty && `key share type: NIST ${keyExchangeCurve}`);
         const [endKeyShare, keyShareRemaining] = await h.expectLengthUint16('key share');
         const keyShareLength = keyShareRemaining();
-        if (keyShareLength !== 65) throw new Error(`Expected 65 bytes of key share, but got ${keyShareLength}`);
+        if (keyShareLength !== keyShareExpectedLength) throw new Error(`Expected ${keyShareExpectedLength} bytes of key share, but got ${keyShareLength}`);
         if (chatty) {
           await h.expectUint8(4, 'legacy point format: always 4, which means uncompressed ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 §5.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))');
-          const x = await h.readBytes(32);
+          const x = await h.readBytes(keyCoordLength);
           h.comment('x coordinate');
-          const y = await h.readBytes(32);
+          const y = await h.readBytes(keyCoordLength);
           h.comment('y coordinate');
           serverPublicKey = concat([4], x, y);
         } else {
