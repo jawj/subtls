@@ -25,7 +25,7 @@ When run locally, you can specify any `https://` or `postgresql://` URL to conne
 ## Current scope
 
 * Client only, TLS 1.3 only
-* Key exchange: NIST P-256 ECDH only (P-384 and P-521 and probably x25519 would be easy to add; there’s currently no SubtleCrypto support for x448)
+* Key exchange: NIST P-256 or P-384 ECDH only (P-521 and probably x25519 would be easy to add; there’s currently no SubtleCrypto support for x448)
 * Ciphers: TLS_AES_128_GCM_SHA256 only (TLS_AES_256_GCM_SHA384 would be easy to add; there’s currently no SubtleCrypto support for TLS_CHACHA20_POLY1305_SHA256 in browsers)
 * End-user certificate verify: ECDSA (P-256/384) + SHA256/384 and RSA_PSS_RSAE_SHA256 only (some others would be easy to add)
 * Certificate chain verify: ECDSA (P-256/384) + SHA256/384 and RSASSA_PKCS1-v1_5 + SHA-256 only (some others would be easy to add)
@@ -218,7 +218,7 @@ A deprecated `subtls-dev` package is available on npm. This was published in err
 
 ## Licence
 
-Copyright &copy; 2022 – 2025 George MacKerron.
+Copyright &copy; 2022 – 2026 George MacKerron.
 
 Licenced under the [MIT licence](https://opensource.org/licenses/MIT).
 
