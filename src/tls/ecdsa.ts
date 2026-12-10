@@ -4,7 +4,7 @@ import { ASN1Bytes } from '../util/asn1bytes';
 import { universalTypeInteger } from './certUtils';
 import cs from '../util/cryptoProxy';
 
-export async function ecdsaVerify(sb: ASN1Bytes /* signature */, publicKey: Uint8Array, signedData: Uint8Array, namedCurve: 'P-256' | 'P-384', hash: 'SHA-256' | 'SHA-384') {
+export async function ecdsaVerify(sb: ASN1Bytes /* signature */, publicKey: Uint8Array<ArrayBuffer>, signedData: Uint8Array<ArrayBuffer>, namedCurve: 'P-256' | 'P-384', hash: 'SHA-256' | 'SHA-384') {
   const [endSigDer] = await sb.expectASN1Sequence();
 
   await sb.expectUint8(universalTypeInteger, chatty && 'integer: signature — r');
@@ -28,7 +28,7 @@ export async function ecdsaVerify(sb: ASN1Bytes /* signature */, publicKey: Uint
   - https://stackoverflow.com/a/65403229
   */
 
-  const clampToLength = (x: Uint8Array, clampLength: number) =>
+  const clampToLength = (x: Uint8Array<ArrayBuffer>, clampLength: number) =>
     x.length > clampLength ? x.subarray(x.length - clampLength) :  // too long? cut off leftmost bytes (msb)
       x.length < clampLength ? concat(new Uint8Array(clampLength - x.length), x) : // too short? left pad with zeroes
         x;  // right length: pass through

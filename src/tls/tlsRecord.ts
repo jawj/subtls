@@ -76,7 +76,7 @@ export function bytesFromTlsRecords(read: (length: number) => Promise<Uint8Array
   return bytes;
 }
 
-export async function readEncryptedTlsRecord(read: (length: number) => Promise<Uint8Array | undefined>, decrypter: Crypter, expectedType?: RecordType): Promise<Uint8Array | undefined> {
+export async function readEncryptedTlsRecord(read: (length: number) => Promise<Uint8Array<ArrayBuffer> | undefined>, decrypter: Crypter, expectedType?: RecordType): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const encryptedRecord = await readTlsRecord(read, RecordType.Application, maxCiphertextRecordLength);
   if (encryptedRecord === undefined) return;
 
@@ -113,7 +113,7 @@ export async function readEncryptedTlsRecord(read: (length: number) => Promise<U
   return record;
 }
 
-export function bytesFromEncryptedTlsRecords(read: (length: number) => Promise<Uint8Array | undefined>, decrypter: Crypter, expectedType?: RecordType) {
+export function bytesFromEncryptedTlsRecords(read: (length: number) => Promise<Uint8Array<ArrayBuffer> | undefined>, decrypter: Crypter, expectedType?: RecordType) {
   const readQueue = new LazyReadFunctionReadQueue(async () => {
     const record = await readEncryptedTlsRecord(read, decrypter, expectedType);
     return record;
@@ -122,7 +122,7 @@ export function bytesFromEncryptedTlsRecords(read: (length: number) => Promise<U
   return bytes;
 }
 
-async function makeEncryptedTlsRecord(plaintext: Uint8Array, encrypter: Crypter, type: RecordType) {
+async function makeEncryptedTlsRecord(plaintext: Uint8Array<ArrayBuffer>, encrypter: Crypter, type: RecordType) {
   const data = concat(plaintext, [type]);
   const headerLength = 5;
   const dataLength = data.length;
@@ -149,7 +149,7 @@ async function makeEncryptedTlsRecord(plaintext: Uint8Array, encrypter: Crypter,
   return encryptedRecord.array();
 }
 
-export async function makeEncryptedTlsRecords(plaintext: Uint8Array, encrypter: Crypter, type: RecordType) {
+export async function makeEncryptedTlsRecords(plaintext: Uint8Array<ArrayBuffer>, encrypter: Crypter, type: RecordType) {
   const recordCount = Math.ceil(plaintext.length / maxPlaintextRecordLength);
   const encryptedRecords = [];
   for (let i = 0; i < recordCount; i++) {

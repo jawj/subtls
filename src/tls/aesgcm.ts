@@ -12,7 +12,7 @@ export class Crypter {
 
   // The `Promise`s returned by successive calls to this function always resolve in sequence,
   // which is not true for `processUnsequenced` in Node (even if it seems to be in browsers)
-  async process(data: Uint8Array, authTagLength: number, additionalData: Uint8Array) {
+  async process(data: Uint8Array<ArrayBuffer>, authTagLength: number, additionalData: Uint8Array<ArrayBuffer>) {
     return this.sequence(this.processUnsequenced(data, authTagLength, additionalData));
   }
 
@@ -23,7 +23,7 @@ export class Crypter {
   }
 
   // data is plainText for encrypt, concat(ciphertext, authTag) for decrypt
-  async processUnsequenced(data: Uint8Array, authTagByteLength: number, additionalData: Uint8Array) {
+  async processUnsequenced(data: Uint8Array<ArrayBuffer>, authTagByteLength: number, additionalData: Uint8Array<ArrayBuffer>) {
     const recordIndex = this.recordsProcessed;
     this.recordsProcessed += 1n;
 

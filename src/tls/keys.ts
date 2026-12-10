@@ -4,7 +4,13 @@ import { highlightColonList } from '../presentation/highlights';
 import cs from '../util/cryptoProxy';
 import { hkdfExtract, hkdfExpandLabel } from './hkdf';
 
-export async function getHandshakeKeys(serverPublicKey: Uint8Array, privateKey: CryptoKey, hellos: Uint8Array, hashBits: 256 | 384, keyLength: 16 | 32) {  // keyLength: 16 for AES128, 32 for AES256
+export async function getHandshakeKeys(
+  serverPublicKey: Uint8Array<ArrayBuffer>,
+  privateKey: CryptoKey,
+  hellos: Uint8Array<ArrayBuffer>,
+  hashBits: 256 | 384,
+  keyLength: 16 | 32,  // 16 for AES128, 32 for AES256
+) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
 
@@ -51,7 +57,12 @@ export async function getHandshakeKeys(serverPublicKey: Uint8Array, privateKey: 
   return { serverHandshakeKey, serverHandshakeIV, clientHandshakeKey, clientHandshakeIV, handshakeSecret, clientSecret, serverSecret };
 }
 
-export async function getApplicationKeys(handshakeSecret: Uint8Array, handshakeHash: Uint8Array, hashBits: 256 | 384, keyLength: 16 | 32) {  // keyLength: 16 for ASE128, 32 for AES256
+export async function getApplicationKeys(
+  handshakeSecret: Uint8Array<ArrayBuffer>,
+  handshakeHash: Uint8Array<ArrayBuffer>,
+  hashBits: 256 | 384,
+  keyLength: 16 | 32,  // 16 for ASE128, 32 for AES256
+) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
 

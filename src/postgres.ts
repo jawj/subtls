@@ -229,7 +229,7 @@ export async function postgres(
 
     chatty && log(...highlightColonList(`client-final-message-without-proof: ${clientFinalMessageWithoutProof}`));
 
-    const salt = fromBase64(saltB64);
+    const salt = fromBase64(saltB64) as Uint8Array<ArrayBuffer>;  // hextreme should return this type
     const passwordBytes = te.encode(password);
 
     chatty && log('So: what about the proof? Well, there are a few steps to this.');

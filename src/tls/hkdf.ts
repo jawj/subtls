@@ -3,7 +3,7 @@ import cs from '../util/cryptoProxy';
 
 const txtEnc = new TextEncoder();
 
-export async function hkdfExtract(salt: Uint8Array, keyMaterial: Uint8Array, hashBits: 256 | 384) {
+export async function hkdfExtract(salt: Uint8Array<ArrayBuffer>, keyMaterial: Uint8Array<ArrayBuffer>, hashBits: 256 | 384) {
   /*
   from https://www.ietf.org/rfc/rfc5869.txt:
  
@@ -30,7 +30,7 @@ export async function hkdfExtract(salt: Uint8Array, keyMaterial: Uint8Array, has
   return prk;
 }
 
-export async function hkdfExpand(key: Uint8Array, info: Uint8Array, length: number, hashBits: 256 | 384) {
+export async function hkdfExpand(key: Uint8Array<ArrayBuffer>, info: Uint8Array<ArrayBuffer>, length: number, hashBits: 256 | 384) {
   /*
   from https://www.ietf.org/rfc/rfc5869.txt:
  
@@ -87,7 +87,7 @@ export async function hkdfExpand(key: Uint8Array, info: Uint8Array, length: numb
 
 const tls13_Bytes = txtEnc.encode('tls13 ');
 
-export async function hkdfExpandLabel(key: Uint8Array, label: string, context: Uint8Array, length: number, hashBits: 256 | 384) {
+export async function hkdfExpandLabel(key: Uint8Array<ArrayBuffer>, label: string, context: Uint8Array<ArrayBuffer>, length: number, hashBits: 256 | 384) {
   /*
   from https://www.rfc-editor.org/rfc/rfc8446#section-7.1:
  

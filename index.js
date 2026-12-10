@@ -80,10 +80,10 @@ function _toHex(in8, { alphabet, scratchArr } = {}) {
 function _toHexChunked(d, options = {}) {
   let hex = "", len = d.length, chunkWords = chunkBytes >>> 1, chunks = Math.ceil(len / chunkWords), scratchArr = new Uint16Array(
     chunks > 1 ? chunkWords : len
-  );
+  ), toHexArgs = __spreadProps(__spreadValues({}, options), { scratchArr });
   for (let i = 0; i < chunks; i++) {
     const start = i * chunkWords, end = start + chunkWords;
-    hex += _toHex(d.subarray(start, end), __spreadProps(__spreadValues({}, options), { scratchArr }));
+    hex += _toHex(d.subarray(start, end), toHexArgs);
   }
   return hex;
 }
@@ -292,6 +292,12 @@ var anyWordLookup;
 var stdByteLookup;
 var urlByteLookup;
 var anyByteLookup;
+function encodeLatin1(s) {
+  const latin1 = te.encode(s);
+  if (latin1.length === s.length) return latin1;
+  for (let i = 0, len = s.length; i < len; i++) latin1[i] = s.charCodeAt(i);
+  return latin1.subarray(0, s.length);
+}
 function _fromBase64(s, { alphabet, onInvalidInput } = {}) {
   const lax = onInvalidInput === "skip";
   if (!stdWordLookup && alphabet !== "base64url" && alphabet !== "base64any") {
@@ -327,15 +333,16 @@ function _fromBase64(s, { alphabet, onInvalidInput } = {}) {
     urlByteLookup = new Uint8Array(256).fill(66);
     anyByteLookup = new Uint8Array(256).fill(66);
     stdByteLookup[b64ChPad] = urlByteLookup[b64ChPad] = anyByteLookup[b64ChPad] = 65;
-    stdByteLookup[9] = stdByteLookup[10] = stdByteLookup[13] = stdByteLookup[32] = // tab, \r, \n, space
-    urlByteLookup[9] = urlByteLookup[10] = urlByteLookup[13] = urlByteLookup[32] = anyByteLookup[9] = anyByteLookup[10] =
-    anyByteLookup[13] = anyByteLookup[32] = 64;
+    stdByteLookup[9] = stdByteLookup[10] = stdByteLookup[12] = stdByteLookup[13] = stdByteLookup[32] = // tab, \n, \f, \r, space
+    urlByteLookup[9] = urlByteLookup[10] = urlByteLookup[12] = urlByteLookup[13] = urlByteLookup[32] = anyByteLookup[9] =
+    anyByteLookup[10] = anyByteLookup[12] = anyByteLookup[13] = anyByteLookup[32] = 64;
     for (let i2 = 0; i2 < 64; i2++) {
       const chStdI = b64ChStd[i2], chUrlI = b64ChUrl[i2];
       stdByteLookup[chStdI] = urlByteLookup[chUrlI] = anyByteLookup[chStdI] = anyByteLookup[chUrlI] = i2;
     }
   }
-  const inBytes = te.encode(s), inBytesLen = inBytes.length, inIntsLen = inBytesLen >>> 2, inInts = new Uint32Array(
+  const inBytes = lax ? encodeLatin1(s) : te.encode(s), inBytesLen = inBytes.length, inIntsLen = inBytesLen >>>
+  2, inInts = new Uint32Array(
     inBytes.buffer,
     inBytes.byteOffset,
     inIntsLen
@@ -462,15 +469,23 @@ function _fromBase64(s, { alphabet, onInvalidInput } = {}) {
     ok = true;
   }
   if (!ok) throw new Error(`Invalid character in base64 at index ${i - 1}`);
-  let validChars = 0;
+  let validChars = 0, pads = 0;
   for (i = i0; i < inBytesLen; i++) {
     const v = bl[inBytes[i]];
-    if (v < 64) validChars++;
-    if (v === 65) break;
+    if (v === 64) continue;
+    if (pads === 0 && v < 64) {
+      validChars++;
+      continue;
+    }
+    if (v === 65) pads++;
+    else if (!lax) throw new Error(`Invalid character in base64 at index ${i}`);
   }
-  if (!lax) for (i = i0; i < inBytesLen; i++) {
-    const v = bl[inBytes[i]];
-    if (v > 65) throw new Error(`Invalid character in base64 after padding`);
+  if (!lax) {
+    if (validChars === 1) throw new Error(`Invalid dangling sextet in base64`);
+    if (pads > 0) {
+      const padNeeded = validChars === 2 ? 2 : validChars === 3 ? 1 : -1;
+      if (pads !== padNeeded) throw new Error(`Invalid padding in base64`);
+    }
   }
   const truncateBytes = { 4: 0, 3: 1, 2: 2, 1: 3, 0: 3 }[validChars];
   return outBytes.subarray(0, j - truncateBytes);
@@ -540,7 +555,7 @@ var Bytes = class {
    * * If data is a `function`, this function is called to retrieve data when required
    */
   constructor(data, indent = 0) {
-    this.indent = indent;
+    __publicField(this, "indent", indent);
     __publicField(this, "fetchFn");
     __publicField(this, "endOfReadableData");
     // how much data exists to read (not used for writing)
@@ -999,7 +1014,7 @@ rg/doc/html/rfc8422#section-5.4.1))");
 
 // src/util/hex.ts
 function u8FromHex(hex) {
-  return new Uint8Array(Array.from(hex.matchAll(/[0-9a-f]/g)).map((hex2) => parseInt(hex2[0], 16)));
+  return new Uint8Array(Array.from(hex.matchAll(/[0-9a-f]{2}/g)).map((hex2) => parseInt(hex2[0], 16)));
 }
 function hexFromU8(u8, spacer = "") {
   if (!(u8 instanceof Uint8Array)) u8 = new Uint8Array(u8);
@@ -1553,9 +1568,6 @@ string", comment);
   }
 };
 
-// src/presentation/log.ts
-var appendLog = Symbol("append");
-
 // src/presentation/highlights.ts
 var regex = new RegExp(`  .+|^(${indentChars})+|--- next TLS record ---`, "gm");
 
@@ -1634,7 +1646,7 @@ var ReadQueue = class {
 var WebSocketReadQueue = class extends ReadQueue {
   constructor(socket) {
     super();
-    this.socket = socket;
+    __publicField(this, "socket", socket);
     socket.addEventListener("message", (msg) => this.enqueue(new Uint8Array(msg.data)));
     socket.addEventListener("close", () => this.dequeue());
   }
@@ -1649,7 +1661,7 @@ var WebSocketReadQueue = class extends ReadQueue {
 var SocketReadQueue = class extends ReadQueue {
   constructor(socket) {
     super();
-    this.socket = socket;
+    __publicField(this, "socket", socket);
     socket.on("data", (data) => this.enqueue(new Uint8Array(data)));
     socket.on("close", () => this.dequeue());
   }
@@ -1662,7 +1674,7 @@ var SocketReadQueue = class extends ReadQueue {
 var LazyReadFunctionReadQueue = class extends ReadQueue {
   constructor(readFn) {
     super();
-    this.readFn = readFn;
+    __publicField(this, "readFn", readFn);
     __publicField(this, "dataIsExhausted", false);
   }
   async read(bytes, readMode = 0 /* CONSUME */) {
@@ -1733,7 +1745,7 @@ var TLSError = class extends Error {
 var TLSFatalAlertError = class extends Error {
   constructor(message, alertCode) {
     super(message);
-    this.alertCode = alertCode;
+    __publicField(this, "alertCode", alertCode);
     __publicField(this, "name", "TLSFatalAlertError");
   }
 };
@@ -1939,9 +1951,9 @@ async function getApplicationKeys(handshakeSecret, handshakeHash, hashBits, keyL
 // src/tls/aesgcm.ts
 var Crypter = class {
   constructor(mode, key, initialIv) {
-    this.mode = mode;
-    this.key = key;
-    this.initialIv = initialIv;
+    __publicField(this, "mode", mode);
+    __publicField(this, "key", key);
+    __publicField(this, "initialIv", initialIv);
     __publicField(this, "recordsProcessed", 0n);
     __publicField(this, "priorPromise", Promise.resolve(new Uint8Array()));
   }
@@ -2085,12 +2097,10 @@ var Cert = class _Cert {
           endSanDerDoc();
         } else if (extOID === "2.5.29.15") {
           let keyUsageCritical;
-          let nextType = await cb.readUint8();
+          const nextType = await cb.readUint8();
           cb.offset--;
           if (nextType === universalTypeBoolean) {
             keyUsageCritical = await cb.readASN1Boolean(0);
-            nextType = await cb.readUint8();
-            cb.offset--;
           }
           const [endKeyUsageDer] = await cb.expectASN1DERDoc();
           const keyUsageBitStr = await cb.readASN1BitString();
@@ -2149,12 +2159,10 @@ ier");
           endSubjectKeyIdDer();
         } else if (extOID === "2.5.29.19") {
           let basicConstraintsCritical;
-          let bcNextType = await cb.readUint8();
+          const bcNextType = await cb.readUint8();
           cb.offset--;
           if (bcNextType === universalTypeBoolean) {
             basicConstraintsCritical = await cb.readASN1Boolean(0);
-            bcNextType = await cb.readUint8();
-            cb.offset--;
           }
           const [endBasicConstraintsDer] = await cb.expectASN1DERDoc();
           const [endConstraintsSeq, constraintsSeqRemaining] = await cb.expectASN1Sequence();
@@ -2334,7 +2342,7 @@ basic constraints (${this.basicConstraints.critical ? "critical" : "non-critical
     const tag = "[A-Z0-9 ]+";
     const pattern = new RegExp(`-----BEGIN ${tag}-----([a-zA-Z0-9=+\\/\\n\\r]+)-----END ${tag}-----`, "g");
     const res = [];
-    let matches = null;
+    let matches;
     while (matches = pattern.exec(pem)) {
       const base64 = matches[1].replace(/[\r\n]/g, "");
       const binary = fromBase64(base64);
@@ -3470,11 +3478,10 @@ async function https(urlStr, method, transportFactory, rootCertsPromise, {
               } else {
                 const indexed = byte & 64;
                 const { i: tableIndex, leftBitValue } = await response2.readHPACKInt(indexed ? 2 : 4);
-                let k;
                 if (tableIndex === 0) {
-                  k = await response2.readHPACKString();
+                  await response2.readHPACKString();
                 } else {
-                  k = HPACKStaticTable[tableIndex][0];
+                  const k = HPACKStaticTable[tableIndex][0];
                 }
                 await response2.readHPACKString();
               }

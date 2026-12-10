@@ -16,8 +16,8 @@ const txtEnc = new TextEncoder();
 export async function parseEncryptedHandshake(
   host: string,
   hs: ASN1Bytes,
-  serverSecret: Uint8Array,
-  hellos: Uint8Array,
+  serverSecret: Uint8Array<ArrayBuffer>,
+  hellos: Uint8Array<ArrayBuffer>,
   rootCertsDatabase: RootCertsDatabase,
   requireServerTlsExtKeyUsage = true,
   requireDigitalSigKeyUsage = true,

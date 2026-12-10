@@ -3,7 +3,7 @@ import { log } from '../presentation/log';
 import { highlightBytes } from '../presentation/highlights';
 import { LogColours } from '../presentation/appearance';
 
-export async function parseSessionTicket(record: Uint8Array) {
+export async function parseSessionTicket(record: Uint8Array<ArrayBuffer>) {
   const ticket = new Bytes(record);
   await ticket.expectUint8(0x04, 'session ticket message, per [RFC 8846 §4.6.1](https://datatracker.ietf.org/doc/html/rfc8446#section-4.6.1) (we do nothing with these)');
 

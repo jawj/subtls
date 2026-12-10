@@ -1,4 +1,4 @@
-export function concat(...arrs: (Uint8Array | number[])[]) {
+export function concat(...arrs: (Uint8Array<ArrayBuffer> | number[])[]) {
   if (arrs.length === 1 && arrs[0] instanceof Uint8Array) return arrs[0];
 
   const length = arrs.reduce((memo, arr) => memo + arr.length, 0);
@@ -31,7 +31,7 @@ export function range(start: number, stop?: number, step?: number) {
 
 export class GrowableData {
   private length: number;
-  private data: Uint8Array;
+  private data: Uint8Array<ArrayBuffer>;
 
   constructor() {
     this.length = 0;

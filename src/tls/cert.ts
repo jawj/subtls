@@ -50,7 +50,7 @@ export interface RootCertsIndex {
   subjects: Record<string, number>;
 }
 
-export type RootCertsData = Uint8Array;
+export type RootCertsData = Uint8Array<ArrayBuffer>;
 
 export interface RootCertsDatabase {
   index: RootCertsIndex;
@@ -58,22 +58,22 @@ export interface RootCertsDatabase {
 }
 
 export class Cert {
-  serialNumber!: Uint8Array;
+  serialNumber!: Uint8Array<ArrayBuffer>;
   algorithm!: OID;
   issuer!: DistinguishedName;
   validityPeriod!: { notBefore: Date; notAfter: Date };
   subject!: DistinguishedName;
-  publicKey!: { identifiers: OID[]; data: Uint8Array; all: Uint8Array };
-  signature!: Uint8Array;
+  publicKey!: { identifiers: OID[]; data: Uint8Array<ArrayBuffer>; all: Uint8Array<ArrayBuffer> };
+  signature!: Uint8Array<ArrayBuffer>;
   keyUsage?: { critical?: boolean; usages: Set<typeof allKeyUsages[number]> };
   subjectAltNames?: string[];
   extKeyUsage?: { clientTls?: true; serverTls?: true };
-  authorityKeyIdentifier?: Uint8Array;
-  subjectKeyIdentifier?: Uint8Array;
+  authorityKeyIdentifier?: Uint8Array<ArrayBuffer>;
+  subjectKeyIdentifier?: Uint8Array<ArrayBuffer>;
   basicConstraints?: { critical?: boolean; ca?: boolean; pathLength?: number } | undefined;
   // nameConstraints?: { critical?: boolean; permitted?: string[]; excluded?: string[] };
-  signedData!: Uint8Array;
-  rawData!: Uint8Array;
+  signedData!: Uint8Array<ArrayBuffer>;
+  rawData!: Uint8Array<ArrayBuffer>;
 
   constructor() {
     throw new Error('Use `await Cert.create(...)`, not `new Cert(...)`');
@@ -91,7 +91,7 @@ export class Cert {
       ).join(', ');
   }
 
-  static async create(certData: Uint8Array | ASN1Bytes | CertJSON) {
+  static async create(certData: Uint8Array<ArrayBuffer> | ASN1Bytes | CertJSON) {
     const cert: Cert = Object.create(this.prototype);
 
     if (certData instanceof ASN1Bytes || certData instanceof Uint8Array) {
@@ -205,12 +205,10 @@ export class Cert {
 
         } else if (extOID === '2.5.29.15') {  // keyUsage
           let keyUsageCritical;
-          let nextType = await cb.readUint8();
-          cb.offset--;  // back up one byte since we're about to read the type again
+          const nextType = await cb.readUint8();
+          cb.offset--;  // back up one byte since we're about to read the type again in readASN1Boolean
           if (nextType === universalTypeBoolean) {
             keyUsageCritical = await cb.readASN1Boolean(chatty && 'critical');
-            nextType = await cb.readUint8();
-            cb.offset--;  // back up one byte since we're about to read the type again
           }
           const [endKeyUsageDer] = await cb.expectASN1DERDoc();
           const keyUsageBitStr = await cb.readASN1BitString();
@@ -286,12 +284,10 @@ export class Cert {
 
         } else if (extOID === '2.5.29.19') {  // basicConstraints
           let basicConstraintsCritical;
-          let bcNextType = await cb.readUint8();
-          cb.offset--;  // back up one byte because expectASN1OctetString will re-read the type
+          const bcNextType = await cb.readUint8();
+          cb.offset--;  // back up one byte because readASN1Boolean will re-read the type
           if (bcNextType === universalTypeBoolean) {
             basicConstraintsCritical = await cb.readASN1Boolean(chatty && 'critical');
-            bcNextType = await cb.readUint8();
-            cb.offset--;  // back up one byte because expectASN1OctetString will re-read the type
           }
           const [endBasicConstraintsDer] = await cb.expectASN1DERDoc();
           const [endConstraintsSeq, constraintsSeqRemaining] = await cb.expectASN1Sequence();
@@ -531,10 +527,10 @@ export class Cert {
     const tag = '[A-Z0-9 ]+';
     const pattern = new RegExp(`-----BEGIN ${tag}-----([a-zA-Z0-9=+\\/\\n\\r]+)-----END ${tag}-----`, 'g');
     const res = [];
-    let matches = null;
+    let matches;
     while ((matches = pattern.exec(pem))) {
       const base64 = matches[1].replace(/[\r\n]/g, '');
-      const binary = fromBase64(base64);
+      const binary = fromBase64(base64) as Uint8Array<ArrayBuffer>; // hextreme should type fromBase64 like this anyway
       res.push(binary);
     }
     return res;
@@ -546,7 +542,7 @@ export class Cert {
 }
 
 export class TrustedCert extends Cert {
-  static async databaseFromPEM(pem: string) {  // not efficient: if passing many certs, use saved results
+  static async databaseFromPEM(pem: string): Promise<RootCertsDatabase> {  // not efficient: if passing many certs, use saved results
     const certsData = this.uint8ArraysFromPEM(pem);
     const offsets = [0];
     const subjects: Record<string, number> = {};
@@ -560,7 +556,7 @@ export class TrustedCert extends Cert {
       offsets[offsets.length] = offsets[offsetIndex] + certData.length;
     }
     const data = growable.getData();
-    return { index: { offsets, subjects }, data } as RootCertsDatabase;
+    return { index: { offsets, subjects }, data };
   }
 
   static async findInDatabase(subjectOrSubjectKeyId: DistinguishedName | string, db: RootCertsDatabase) {

@@ -41,7 +41,7 @@ for (const domain of domains) for (const prefix of ['', 'www.']) {
   try {
     const response = await new Promise<string>((resolve, reject) =>
       void https(url, 'HEAD', tcpTransport, rootCertsPromise, {
-        httpVersion: '1.1',
+        protocols: ['http/1.1'],
         headers: {
           'User-Agent': ua,
           'Accept': '*/*',
@@ -50,7 +50,7 @@ for (const domain of domains) for (const prefix of ['', 'www.']) {
         socketOptions: {
           timeout: [2000, () => reject(new Error('socket timeout'))],
           error: reject,
-        }
+        },
       }).then(resolve, reject)
     );
 

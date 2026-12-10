@@ -20,15 +20,15 @@ import { getRandomValues } from '../util/cryptoRandom';
 export async function startTls(
   host: string,
   rootCertsDatabase: RootCertsDatabase | string,
-  networkRead: (bytes: number) => Promise<Uint8Array | undefined>,
-  networkWrite: (data: Uint8Array) => void,
+  networkRead: (bytes: number) => Promise<Uint8Array<ArrayBuffer> | undefined>,
+  networkWrite: (data: Uint8Array<ArrayBuffer>) => void,
   { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData }: {
     useSNI?: boolean,
     protocolsForALPN?: string[],
     requireServerTlsExtKeyUsage?: boolean,
     requireDigitalSigKeyUsage?: boolean,
-    writePreData?: Uint8Array,
-    expectPreData?: Uint8Array,
+    writePreData?: Uint8Array<ArrayBuffer>,
+    expectPreData?: Uint8Array<ArrayBuffer>,
     commentPreData?: string,
   } = {}
 ) {
@@ -188,7 +188,7 @@ export async function startTls(
     return readEncryptedTlsRecord(networkRead, applicationDecrypter);
   };
 
-  const write = async (data: Uint8Array) => {
+  const write = async (data: Uint8Array<ArrayBuffer>) => {
     const localWroteFinishedRecords = wroteFinishedRecords;
     wroteFinishedRecords = true;
 

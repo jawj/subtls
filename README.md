@@ -25,8 +25,8 @@ When run locally, you can specify any `https://` or `postgresql://` URL to conne
 ## Current scope
 
 * Client only, TLS 1.3 only
-* Key exchange: NIST P-256 ECDH only (P-384 and P-521 would be easy to add; there’s currently no SubtleCrypto support for x448 or Curve25519)
-* Ciphers: TLS_AES_128_GCM_SHA256 only (TLS_AES_256_GCM_SHA384 would be easy to add; there’s currently no SubtleCrypto support for TLS_CHACHA20_POLY1305_SHA256)
+* Key exchange: NIST P-256 ECDH only (P-384 and P-521 and probably x25519 would be easy to add; there’s currently no SubtleCrypto support for x448)
+* Ciphers: TLS_AES_128_GCM_SHA256 only (TLS_AES_256_GCM_SHA384 would be easy to add; there’s currently no SubtleCrypto support for TLS_CHACHA20_POLY1305_SHA256 in browsers)
 * End-user certificate verify: ECDSA (P-256) + SHA256 and RSA_PSS_RSAE_SHA256 only (some others would be easy to add)
 * Certificate chain verify: ECDSA (P-256/384) + SHA256/384 and RSASSA_PKCS1-v1_5 + SHA-256 only (some others would be easy to add)
 * No client certificates

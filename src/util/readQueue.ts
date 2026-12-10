@@ -7,7 +7,7 @@ export enum ReadMode {
 
 export interface DataRequest {
   bytes: number;
-  resolve: (data: Uint8Array | undefined) => void;
+  resolve: (data: Uint8Array<ArrayBuffer> | undefined) => void;
   readMode: ReadMode;
 }
 
@@ -19,7 +19,7 @@ enum WebSocketReadyState {
 }
 
 export abstract class ReadQueue {
-  queue: Uint8Array[];
+  queue: Uint8Array<ArrayBuffer>[];
   outstandingRequest: DataRequest | undefined;
 
   constructor() {
@@ -28,7 +28,7 @@ export abstract class ReadQueue {
 
   abstract moreDataMayFollow(): boolean;
 
-  enqueue(data: Uint8Array) {
+  enqueue(data: Uint8Array<ArrayBuffer>) {
     this.queue.push(data);
     this.dequeue();
   }
@@ -95,7 +95,7 @@ export abstract class ReadQueue {
 
   async read(bytes: number, readMode = ReadMode.CONSUME) {
     if (this.outstandingRequest !== undefined) throw new Error('Can’t read while already awaiting read');
-    return new Promise((resolve: (data: Uint8Array | undefined) => void) => {
+    return new Promise((resolve: (data: Uint8Array<ArrayBuffer> | undefined) => void) => {
       this.outstandingRequest = { resolve, bytes, readMode };
       this.dequeue();
     });
@@ -134,14 +134,14 @@ export class SocketReadQueue extends ReadQueue {
   }
 }
 
-export interface Uint8ArrayWithFetchPoints extends Uint8Array {
+export interface Uint8ArrayWithFetchPoints extends Uint8Array<ArrayBuffer> {
   fetchPoints?: number[];
 }
 
 export class LazyReadFunctionReadQueue extends ReadQueue {
   protected dataIsExhausted = false;
 
-  constructor(protected readFn: () => Promise<Uint8Array | undefined>) {
+  constructor(protected readFn: () => Promise<Uint8Array<ArrayBuffer> | undefined>) {
     super();
   }
 

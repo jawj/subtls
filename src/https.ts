@@ -3,11 +3,8 @@ import { LogColours } from './presentation/appearance';
 import { highlightBytes, mutedColour, textColour } from './presentation/highlights';
 import { log } from './presentation/log';
 import { startTls } from './tls/startTls';
-import type wsTransport from './util/wsTransport';
-import type tcpTransport from './util/tcpTransport';
 import { getRootCertsDatabase } from './util/rootCerts';
 import { SocketOptions } from './util/tcpTransport';
-import { WebSocketOptions } from './util/wsTransport';
 import { HPACKStaticTable, HTTP2FrameType, HTTP2SettingsType, HTTP2SettingsTypeNames, readFrame, writeFrame } from './h2';
 import { HPACKBytes } from './util/hpackBytes';
 import { LazyReadFunctionReadQueue } from './util/readQueue';
@@ -18,13 +15,13 @@ const txtDec = new TextDecoder();
 export interface HTTPSOptions {
   headers?: Record<string, string>;
   protocols?: string[];
-  socketOptions?: SocketOptions | WebSocketOptions;
+  socketOptions?: SocketOptions;
 }
 
 export async function https(
   urlStr: string,
   method: string,
-  transportFactory: typeof wsTransport | typeof tcpTransport,
+  transportFactory: any,
   rootCertsPromise: ReturnType<typeof getRootCertsDatabase>,
   {
     headers = {},
@@ -183,12 +180,11 @@ export async function https(
               } else {
                 const indexed = byte & 0x40;
                 const { i: tableIndex, leftBitValue } = await response.readHPACKInt(indexed ? 2 : 4);
-                let k;
                 if (tableIndex === 0) {
                   chatty && response.comment(`= literal field / ${indexed ? '' : leftBitValue === 1 ? 'never ' : 'not '}added to index`);
-                  k = await response.readHPACKString();
+                  await response.readHPACKString();
                 } else {
-                  k = HPACKStaticTable[tableIndex]![0];
+                  const k = HPACKStaticTable[tableIndex]![0];
                   chatty && response.comment(`= indexed field name / field ${indexed ? '' : leftBitValue === 1 ? 'never ' : 'not '}added to index, "${k}:"`);
                 }
                 await response.readHPACKString();

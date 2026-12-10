@@ -17,7 +17,7 @@ export class Bytes {
   endOfReadableData: number;  // how much data exists to read (not used for writing)
   offset: number;  // current read/write cursor
   dataView: DataView;
-  data: Uint8Array;
+  data: Uint8Array<ArrayBuffer>;
   comments: Record<number, string>;
   indents: Record<number, number>;
   fetchPoints: Set<number>;
@@ -28,7 +28,7 @@ export class Bytes {
    * * If data is a `number`, this is the initial size in bytes (all zeroes)
    * * If data is a `function`, this function is called to retrieve data when required
    */
-  constructor(data?: Uint8Array | number | ((bytes: number) => Promise<Uint8Array | undefined>), public indent = 0) {
+  constructor(data?: Uint8Array<ArrayBuffer> | number | ((bytes: number) => Promise<Uint8Array | undefined>), public indent = 0) {
     this.endOfReadableData = this.offset = 0;
 
     this.comments = {};
