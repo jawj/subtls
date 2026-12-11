@@ -904,104 +904,6 @@ async function getRandomValues(...args) {
   return c2.getRandomValues(...args);
 }
 
-// src/tls/makeClientHello.ts
-async function makeClientHello(host, publicKey, sessionId, useSNI = true, protocolsForALPN, keyExchangeCurve = "P-256") {
-  const h = new Bytes();
-  const keyExchangeCode = { "P-256": 23, "P-384": 24 }[keyExchangeCurve];
-  h.writeUint8(22, "record type: handshake");
-  h.writeUint16(769, "TLS legacy record version 1.0 ([RFC 8446 \xA75.1](https://datatracker.ietf.org/doc/html/rfc8446#section-5.1))");
-  const endRecordHeader = h.writeLengthUint16("TLS record");
-  h.writeUint8(1, "handshake type: client hello");
-  const endHandshakeHeader = h.writeLengthUint24();
-  h.writeUint16(771, "TLS version 1.2 (middlebox compatibility: see [blog.cloudflare.com](https://blog.cloudflare.com/why-tls-1-3-isnt-in-browsers-yet))");
-  await getRandomValues(h.subarrayForWrite(32));
-  h.comment("client random");
-  const endSessionId = h.writeLengthUint8("session ID");
-  h.writeBytes(sessionId);
-  h.comment("session ID (middlebox compatibility again: [RFC 8446 appendix D4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-D.4))");
-  endSessionId();
-  const endCiphers = h.writeLengthUint16("ciphers ([RFC 8446 appendix B4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-B.4))");
-  h.writeUint16(4865, "cipher: TLS_AES_128_GCM_SHA256");
-  endCiphers();
-  const endCompressionMethods = h.writeLengthUint8("compression methods");
-  h.writeUint8(0, "compression method: none");
-  endCompressionMethods();
-  const endExtensions = h.writeLengthUint16("extensions ([RFC 8446 \xA74.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2))");
-  if (useSNI) {
-    h.writeUint16(0, "extension type: Server Name Indication, or SNI ([RFC 6066 \xA73](https://datatracker.ietf.org/doc/html/rfc6066#section-3))");
-    const endSNIExt = h.writeLengthUint16("SNI data");
-    const endSNI = h.writeLengthUint16("SNI records");
-    h.writeUint8(0, "list entry type: DNS hostname");
-    const endHostname = h.writeLengthUint16("hostname");
-    h.writeUTF8String(host);
-    endHostname();
-    endSNI();
-    endSNIExt();
-  }
-  if (protocolsForALPN) {
-    h.writeUint16(16, "extension type: Application-Layer Protocol Negotiation, or ALPN ([RFC 7301](https://datatracker.ietf.org/doc/html/rfc7301))");
-    const endALPNExt = h.writeLengthUint16("ALPN data");
-    const endALPN = h.writeLengthUint16("supported application-layer protocols");
-    for (const protocol of protocolsForALPN) {
-      const endProtocol = h.writeLengthUint8("protocol");
-      h.writeUTF8String(protocol);
-      protocol === "h2" && h.comment("= HTTP/2");
-      endProtocol();
-    }
-    endALPN();
-    endALPNExt();
-  }
-  h.writeUint16(11, "extension type: supported Elliptic Curve point formats (for middlebox compatibility, from TLS 1.2: [RFC 8422 \xA75.1.2](https://datatracker.ietf.org/doc/html/rfc8422#section-5.1.2))");
-  const endFormatTypesExt = h.writeLengthUint16("point formats data");
-  const endFormatTypes = h.writeLengthUint8("point formats");
-  h.writeUint8(0, "point format: uncompressed");
-  endFormatTypes();
-  endFormatTypesExt();
-  h.writeUint16(10, "extension type: supported groups for key exchange ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))");
-  const endGroupsExt = h.writeLengthUint16("groups data");
-  const endGroups = h.writeLengthUint16("groups");
-  h.writeUint16(keyExchangeCode, `group: elliptic curve ${keyExchangeCurve}`);
-  endGroups();
-  endGroupsExt();
-  h.writeUint16(13, "extension type: signature algorithms ([RFC 8446 \xA74.2.3](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.3))");
-  const endSigsExt = h.writeLengthUint16("signature algorithms data");
-  const endSigs = h.writeLengthUint16("signature algorithms");
-  h.writeUint16(1027, "algorithm: ecdsa_secp256r1_sha256");
-  h.writeUint16(1283, "algorithm: ecdsa_secp384r1_sha384");
-  h.writeUint16(2052, "algorithm: rsa_pss_rsae_sha256");
-  endSigs();
-  endSigsExt();
-  h.writeUint16(43, "extension type: supported TLS versions ([RFC 8446 \xA74.2.1](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.1))");
-  const endVersionsExt = h.writeLengthUint16("TLS versions data");
-  const endVersions = h.writeLengthUint8("TLS versions");
-  h.writeUint16(772, "TLS version: 1.3");
-  endVersions();
-  endVersionsExt();
-  h.writeUint16(51, "extension type: key share ([RFC 8446 \xA74.2.8](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8))");
-  const endKeyShareExt = h.writeLengthUint16("key share data");
-  const endKeyShares = h.writeLengthUint16("key shares");
-  h.writeUint16(keyExchangeCode, `NIST ${keyExchangeCurve} key share ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))`);
-  const endKeyShare = h.writeLengthUint16("key share");
-  if (1) {
-    h.writeUint8(publicKey[0], "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
-    const yCoordStart = { "P-256": 33, "P-384": 49 }[keyExchangeCurve];
-    const yCoordEnd = { "P-256": 65, "P-384": 97 }[keyExchangeCurve];
-    h.writeBytes(publicKey.subarray(1, yCoordStart));
-    h.comment("x coordinate");
-    h.writeBytes(publicKey.subarray(yCoordStart, yCoordEnd));
-    h.comment("y coordinate");
-  } else {
-    h.writeBytes(publicKey);
-  }
-  endKeyShare();
-  endKeyShares();
-  endKeyShareExt();
-  endExtensions();
-  endHandshakeHeader();
-  endRecordHeader();
-  return h;
-}
-
 // src/util/hex.ts
 function u8FromHex(hex) {
   return new Uint8Array(Array.from(hex.matchAll(/[0-9a-f]{2}/g)).map((hex2) => parseInt(hex2[0], 16)));
@@ -1038,102 +940,6 @@ function toHexSpaced(in8) {
   }
   const out8 = new Uint8Array(out16.buffer);
   return td2.decode(out8.subarray(0, bytes * 3 - 1));
-}
-
-// src/tls/parseServerHello.ts
-async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
-  let serverPublicKey;
-  let tlsVersionSpecified;
-  await h.expectUint8(2, "handshake type: server hello");
-  const [endServerHello] = await h.expectLengthUint24("server hello");
-  await h.expectUint16(771, "TLS version 1.2 (middlebox compatibility)");
-  const serverRandom = await h.readBytes(32);
-  if (equal(serverRandom, [
-    // SHA-256 of "HelloRetryRequest", https://datatracker.ietf.org/doc/html/rfc8446#page-32
-    // see also: echo -n "HelloRetryRequest" | openssl dgst -sha256 -hex
-    207,
-    33,
-    173,
-    116,
-    229,
-    154,
-    97,
-    17,
-    190,
-    29,
-    140,
-    2,
-    30,
-    101,
-    184,
-    145,
-    194,
-    162,
-    17,
-    22,
-    122,
-    187,
-    140,
-    94,
-    7,
-    158,
-    9,
-    226,
-    200,
-    168,
-    51,
-    156
-  ])) throw new Error("Unexpected HelloRetryRequest");
-  h.comment('server random \u2014 [not SHA256("HelloRetryRequest")](https://datatracker.ietf.org/doc/html/rfc8446#section-4.1.3)');
-  await h.expectUint8(sessionId.length, "session ID length (matches client session ID)");
-  await h.expectBytes(sessionId, "session ID (matches client session ID)");
-  await h.expectUint16(4865, "cipher (matches client hello)");
-  await h.expectUint8(0, "no compression");
-  const [endExtensions, extensionsRemaining] = await h.expectLengthUint16("extensions");
-  while (extensionsRemaining() > 0) {
-    const extensionType = await h.readUint16("extension type:");
-    const extensionTypeName = {
-      43: "TLS version",
-      51: "key share"
-    }[extensionType] ?? "unknown";
-    h.comment(extensionTypeName);
-    const [endExtension] = await h.expectLengthUint16("extension");
-    switch (extensionType) {
-      case 43:
-        await h.expectUint16(772, "TLS version: 1.3");
-        tlsVersionSpecified = true;
-        break;
-      case 51: {
-        const keyExchangeCode = { "P-256": 23, "P-384": 24 }[keyExchangeCurve];
-        const keyShareExpectedLength = { "P-256": 65, "P-384": 97 }[keyExchangeCurve];
-        const keyCoordLength = { "P-256": 32, "P-384": 48 }[keyExchangeCurve];
-        await h.expectUint16(keyExchangeCode, `key share type: NIST ${keyExchangeCurve}`);
-        const [endKeyShare, keyShareRemaining] = await h.expectLengthUint16("key share");
-        const keyShareLength = keyShareRemaining();
-        if (keyShareLength !== keyShareExpectedLength) throw new Error(`Expected ${keyShareExpectedLength} bytes of key share, but got ${keyShareLength}`);
-        if (1) {
-          await h.expectUint8(4, "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
-          const x = await h.readBytes(keyCoordLength);
-          h.comment("x coordinate");
-          const y = await h.readBytes(keyCoordLength);
-          h.comment("y coordinate");
-          serverPublicKey = concat([4], x, y);
-        } else {
-          serverPublicKey = await h.readBytes(keyShareLength);
-        }
-        endKeyShare();
-        break;
-      }
-      default:
-        throw new Error(`Unexpected extension 0x${hexFromU8([extensionType])}`);
-    }
-    endExtension();
-  }
-  endExtensions();
-  endServerHello();
-  if (tlsVersionSpecified !== true) throw new Error("No TLS version provided");
-  if (serverPublicKey === void 0) throw new Error("No key provided");
-  return serverPublicKey;
 }
 
 // src/tls/certUtils.ts
@@ -1474,6 +1280,247 @@ function _descriptionForAlgorithm(algo, desc2 = []) {
 }
 function descriptionForAlgorithm(algo) {
   return _descriptionForAlgorithm(algo).join(" / ");
+}
+
+// src/util/cryptoProxy.ts
+var subtleCrypto = typeof crypto !== "undefined" && crypto.subtle !== void 0 ? Promise.resolve(crypto.subtle) : (
+  // browsers and Node 19+
+  import("crypto").then((c2) => c2.webcrypto.subtle)
+);
+function subtleCryptoMethod(method, args) {
+  return subtleCrypto.then((cs) => cs[method](...args));
+}
+var cryptoProxy_default = new Proxy({}, {
+  get(target, property) {
+    return (...args) => subtleCryptoMethod(property, args);
+  }
+});
+
+// src/tls/ecdsa.ts
+var groupCodeForCurve = (curve) => ({ "P-256": 23, "P-384": 24 })[curve];
+var sharedSecretBitsForCurve = (curve) => ({ "P-256": 256, "P-384": 384 })[curve];
+var coordBytesForCurve = (curve) => ({ "P-256": 32, "P-384": 48 })[curve];
+async function ecdsaVerify(sb, publicKey, signedData, namedCurve, hash) {
+  const [endSigDer] = await sb.expectASN1Sequence();
+  await sb.expectUint8(universalTypeInteger, "integer: signature \u2014 r");
+  const [endSigRBytes, sigRBytesRemaining] = await sb.expectASN1Length("integer");
+  const sigR = await sb.readBytes(sigRBytesRemaining());
+  sb.comment("signature \u2014 r");
+  endSigRBytes();
+  await sb.expectUint8(universalTypeInteger, "integer: signature \u2014 s");
+  const [endSigSBytes, sigSBytesRemaining] = await sb.expectASN1Length("integer");
+  const sigS = await sb.readBytes(sigSBytesRemaining());
+  sb.comment("signature \u2014 s");
+  endSigSBytes();
+  endSigDer();
+  const clampToLength = (x, clampLength) => x.length > clampLength ? x.subarray(x.length - clampLength) : (
+    // too long? cut off leftmost bytes (msb)
+    x.length < clampLength ? concat(new Uint8Array(clampLength - x.length), x) : (
+      // too short? left pad with zeroes
+      x
+    )
+  );
+  const intLength = coordBytesForCurve(namedCurve);
+  const signature = concat(clampToLength(sigR, intLength), clampToLength(sigS, intLength));
+  const signatureKey = await cryptoProxy_default.importKey("spki", publicKey, { name: "ECDSA", namedCurve }, false, ["verify"]);
+  const certVerifyResult = await cryptoProxy_default.verify({ name: "ECDSA", hash }, signatureKey, signature, signedData);
+  if (certVerifyResult !== true) throw new Error("ECDSA certificate verify failed");
+  log(`%c\u2713 ECDSA signature verified (curve ${namedCurve}, hash ${hash})`, "color: #8c8;");
+}
+
+// src/tls/makeClientHello.ts
+async function makeClientHello(host, publicKey, sessionId, useSNI = true, protocolsForALPN, keyExchangeCurve = "P-256") {
+  const h = new Bytes();
+  const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
+  h.writeUint8(22, "record type: handshake");
+  h.writeUint16(769, "TLS legacy record version 1.0 ([RFC 8446 \xA75.1](https://datatracker.ietf.org/doc/html/rfc8446#section-5.1))");
+  const endRecordHeader = h.writeLengthUint16("TLS record");
+  h.writeUint8(1, "handshake type: client hello");
+  const endHandshakeHeader = h.writeLengthUint24();
+  h.writeUint16(771, "TLS version 1.2 (middlebox compatibility: see [blog.cloudflare.com](https://blog.cloudflare.com/why-tls-1-3-isnt-in-browsers-yet))");
+  await getRandomValues(h.subarrayForWrite(32));
+  h.comment("client random");
+  const endSessionId = h.writeLengthUint8("session ID");
+  h.writeBytes(sessionId);
+  h.comment("session ID (middlebox compatibility again: [RFC 8446 appendix D4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-D.4))");
+  endSessionId();
+  const endCiphers = h.writeLengthUint16("ciphers ([RFC 8446 appendix B4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-B.4))");
+  h.writeUint16(4865, "cipher: TLS_AES_128_GCM_SHA256");
+  endCiphers();
+  const endCompressionMethods = h.writeLengthUint8("compression methods");
+  h.writeUint8(0, "compression method: none");
+  endCompressionMethods();
+  const endExtensions = h.writeLengthUint16("extensions ([RFC 8446 \xA74.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2))");
+  if (useSNI) {
+    h.writeUint16(0, "extension type: Server Name Indication, or SNI ([RFC 6066 \xA73](https://datatracker.ietf.org/doc/html/rfc6066#section-3))");
+    const endSNIExt = h.writeLengthUint16("SNI data");
+    const endSNI = h.writeLengthUint16("SNI records");
+    h.writeUint8(0, "list entry type: DNS hostname");
+    const endHostname = h.writeLengthUint16("hostname");
+    h.writeUTF8String(host);
+    endHostname();
+    endSNI();
+    endSNIExt();
+  }
+  if (protocolsForALPN) {
+    h.writeUint16(16, "extension type: Application-Layer Protocol Negotiation, or ALPN ([RFC 7301](https://datatracker.ietf.org/doc/html/rfc7301))");
+    const endALPNExt = h.writeLengthUint16("ALPN data");
+    const endALPN = h.writeLengthUint16("supported application-layer protocols");
+    for (const protocol of protocolsForALPN) {
+      const endProtocol = h.writeLengthUint8("protocol");
+      h.writeUTF8String(protocol);
+      protocol === "h2" && h.comment("= HTTP/2");
+      endProtocol();
+    }
+    endALPN();
+    endALPNExt();
+  }
+  h.writeUint16(11, "extension type: supported Elliptic Curve point formats (for middlebox compatibility, from TLS 1.2: [RFC 8422 \xA75.1.2](https://datatracker.ietf.org/doc/html/rfc8422#section-5.1.2))");
+  const endFormatTypesExt = h.writeLengthUint16("point formats data");
+  const endFormatTypes = h.writeLengthUint8("point formats");
+  h.writeUint8(0, "point format: uncompressed");
+  endFormatTypes();
+  endFormatTypesExt();
+  h.writeUint16(10, "extension type: supported groups for key exchange ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))");
+  const endGroupsExt = h.writeLengthUint16("groups data");
+  const endGroups = h.writeLengthUint16("groups");
+  h.writeUint16(keyExchangeCode, `group: elliptic curve ${keyExchangeCurve}`);
+  endGroups();
+  endGroupsExt();
+  h.writeUint16(13, "extension type: signature algorithms ([RFC 8446 \xA74.2.3](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.3))");
+  const endSigsExt = h.writeLengthUint16("signature algorithms data");
+  const endSigs = h.writeLengthUint16("signature algorithms");
+  h.writeUint16(1027, "algorithm: ecdsa_secp256r1_sha256");
+  h.writeUint16(1283, "algorithm: ecdsa_secp384r1_sha384");
+  h.writeUint16(2052, "algorithm: rsa_pss_rsae_sha256");
+  endSigs();
+  endSigsExt();
+  h.writeUint16(43, "extension type: supported TLS versions ([RFC 8446 \xA74.2.1](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.1))");
+  const endVersionsExt = h.writeLengthUint16("TLS versions data");
+  const endVersions = h.writeLengthUint8("TLS versions");
+  h.writeUint16(772, "TLS version: 1.3");
+  endVersions();
+  endVersionsExt();
+  h.writeUint16(51, "extension type: key share ([RFC 8446 \xA74.2.8](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8))");
+  const endKeyShareExt = h.writeLengthUint16("key share data");
+  const endKeyShares = h.writeLengthUint16("key shares");
+  h.writeUint16(keyExchangeCode, `NIST ${keyExchangeCurve} key share ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))`);
+  const endKeyShare = h.writeLengthUint16("key share");
+  if (1) {
+    h.writeUint8(publicKey[0], "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
+    const coordLength = coordBytesForCurve(keyExchangeCurve);
+    const yCoordStart = 1 + coordLength;
+    const yCoordEnd = yCoordStart + coordLength;
+    h.writeBytes(publicKey.subarray(1, yCoordStart));
+    h.comment("x coordinate");
+    h.writeBytes(publicKey.subarray(yCoordStart, yCoordEnd));
+    h.comment("y coordinate");
+  } else {
+    h.writeBytes(publicKey);
+  }
+  endKeyShare();
+  endKeyShares();
+  endKeyShareExt();
+  endExtensions();
+  endHandshakeHeader();
+  endRecordHeader();
+  return h;
+}
+
+// src/tls/parseServerHello.ts
+async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
+  let serverPublicKey;
+  let tlsVersionSpecified;
+  await h.expectUint8(2, "handshake type: server hello");
+  const [endServerHello] = await h.expectLengthUint24("server hello");
+  await h.expectUint16(771, "TLS version 1.2 (middlebox compatibility)");
+  const serverRandom = await h.readBytes(32);
+  if (equal(serverRandom, [
+    // SHA-256 of "HelloRetryRequest", https://datatracker.ietf.org/doc/html/rfc8446#page-32
+    // see also: echo -n "HelloRetryRequest" | openssl dgst -sha256 -hex
+    207,
+    33,
+    173,
+    116,
+    229,
+    154,
+    97,
+    17,
+    190,
+    29,
+    140,
+    2,
+    30,
+    101,
+    184,
+    145,
+    194,
+    162,
+    17,
+    22,
+    122,
+    187,
+    140,
+    94,
+    7,
+    158,
+    9,
+    226,
+    200,
+    168,
+    51,
+    156
+  ])) throw new Error("Unexpected HelloRetryRequest");
+  h.comment('server random \u2014 [not SHA256("HelloRetryRequest")](https://datatracker.ietf.org/doc/html/rfc8446#section-4.1.3)');
+  await h.expectUint8(sessionId.length, "session ID length (matches client session ID)");
+  await h.expectBytes(sessionId, "session ID (matches client session ID)");
+  await h.expectUint16(4865, "cipher (matches client hello)");
+  await h.expectUint8(0, "no compression");
+  const [endExtensions, extensionsRemaining] = await h.expectLengthUint16("extensions");
+  while (extensionsRemaining() > 0) {
+    const extensionType = await h.readUint16("extension type:");
+    const extensionTypeName = {
+      43: "TLS version",
+      51: "key share"
+    }[extensionType] ?? "unknown";
+    h.comment(extensionTypeName);
+    const [endExtension] = await h.expectLengthUint16("extension");
+    switch (extensionType) {
+      case 43:
+        await h.expectUint16(772, "TLS version: 1.3");
+        tlsVersionSpecified = true;
+        break;
+      case 51: {
+        const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
+        const keyCoordLength = coordBytesForCurve(keyExchangeCurve);
+        const keyShareExpectedLength = 1 + keyCoordLength + keyCoordLength;
+        await h.expectUint16(keyExchangeCode, `key share type: NIST ${keyExchangeCurve}`);
+        const [endKeyShare, keyShareRemaining] = await h.expectLengthUint16("key share");
+        const keyShareLength = keyShareRemaining();
+        if (keyShareLength !== keyShareExpectedLength) throw new Error(`Expected ${keyShareExpectedLength} bytes of key share, but got ${keyShareLength}`);
+        if (1) {
+          await h.expectUint8(4, "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
+          const x = await h.readBytes(keyCoordLength);
+          h.comment("x coordinate");
+          const y = await h.readBytes(keyCoordLength);
+          h.comment("y coordinate");
+          serverPublicKey = concat([4], x, y);
+        } else {
+          serverPublicKey = await h.readBytes(keyShareLength);
+        }
+        endKeyShare();
+        break;
+      }
+      default:
+        throw new Error(`Unexpected extension 0x${hexFromU8([extensionType])}`);
+    }
+    endExtension();
+  }
+  endExtensions();
+  endServerHello();
+  if (tlsVersionSpecified !== true) throw new Error("No TLS version provided");
+  if (serverPublicKey === void 0) throw new Error("No key provided");
+  return serverPublicKey;
 }
 
 // src/util/asn1bytes.ts
@@ -1912,20 +1959,6 @@ async function makeEncryptedTlsRecords(plaintext, encrypter, type) {
   return encryptedRecords;
 }
 
-// src/util/cryptoProxy.ts
-var subtleCrypto = typeof crypto !== "undefined" && crypto.subtle !== void 0 ? Promise.resolve(crypto.subtle) : (
-  // browsers and Node 19+
-  import("crypto").then((c2) => c2.webcrypto.subtle)
-);
-function subtleCryptoMethod(method, args) {
-  return subtleCrypto.then((cs) => cs[method](...args));
-}
-var cryptoProxy_default = new Proxy({}, {
-  get(target, property) {
-    return (...args) => subtleCryptoMethod(property, args);
-  }
-});
-
 // src/tls/hkdf.ts
 var txtEnc2 = new TextEncoder();
 async function hkdfExtract(salt, keyMaterial, hashBits) {
@@ -1967,7 +2000,7 @@ async function getHandshakeKeys(serverPublicKey, privateKey, hellos, keyExchange
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
   const publicKey = await cryptoProxy_default.importKey("raw", serverPublicKey, { name: "ECDH", namedCurve: keyExchangeCurve }, false, []);
-  const sharedSecretBits = { "P-256": 256, "P-384": 384 }[keyExchangeCurve];
+  const sharedSecretBits = sharedSecretBitsForCurve(keyExchangeCurve);
   const sharedSecretBuffer = await cryptoProxy_default.deriveBits({ name: "ECDH", public: publicKey }, privateKey, sharedSecretBits);
   const sharedSecret = new Uint8Array(sharedSecretBuffer);
   log(...highlightColonList("shared secret (via ECDH): " + hexFromU8(sharedSecret)));
@@ -2458,35 +2491,6 @@ var TrustedCert = class extends Cert {
     return cert;
   }
 };
-
-// src/tls/ecdsa.ts
-async function ecdsaVerify(sb, publicKey, signedData, namedCurve, hash) {
-  const [endSigDer] = await sb.expectASN1Sequence();
-  await sb.expectUint8(universalTypeInteger, "integer: signature \u2014 r");
-  const [endSigRBytes, sigRBytesRemaining] = await sb.expectASN1Length("integer");
-  const sigR = await sb.readBytes(sigRBytesRemaining());
-  sb.comment("signature \u2014 r");
-  endSigRBytes();
-  await sb.expectUint8(universalTypeInteger, "integer: signature \u2014 s");
-  const [endSigSBytes, sigSBytesRemaining] = await sb.expectASN1Length("integer");
-  const sigS = await sb.readBytes(sigSBytesRemaining());
-  sb.comment("signature \u2014 s");
-  endSigSBytes();
-  endSigDer();
-  const clampToLength = (x, clampLength) => x.length > clampLength ? x.subarray(x.length - clampLength) : (
-    // too long? cut off leftmost bytes (msb)
-    x.length < clampLength ? concat(new Uint8Array(clampLength - x.length), x) : (
-      // too short? left pad with zeroes
-      x
-    )
-  );
-  const intLength = namedCurve === "P-256" ? 32 : 48;
-  const signature = concat(clampToLength(sigR, intLength), clampToLength(sigS, intLength));
-  const signatureKey = await cryptoProxy_default.importKey("spki", publicKey, { name: "ECDSA", namedCurve }, false, ["verify"]);
-  const certVerifyResult = await cryptoProxy_default.verify({ name: "ECDSA", hash }, signatureKey, signature, signedData);
-  if (certVerifyResult !== true) throw new Error("ECDSA certificate verify failed");
-  log(`%c\u2713 ECDSA signature verified (curve ${namedCurve}, hash ${hash})`, "color: #8c8;");
-}
 
 // src/tls/verifyCerts.ts
 function stringFromCN(cn) {

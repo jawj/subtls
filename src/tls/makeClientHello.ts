@@ -1,5 +1,6 @@
 import { Bytes } from '../util/bytes';
 import { getRandomValues } from '../util/cryptoRandom';
+import { coordBytesForCurve, type CurveName, groupCodeForCurve } from './ecdsa';
 
 export default async function makeClientHello(
   host: string,
@@ -7,10 +8,10 @@ export default async function makeClientHello(
   sessionId: Uint8Array,
   useSNI = true,
   protocolsForALPN?: string[],
-  keyExchangeCurve: 'P-256' | 'P-384' = 'P-256',
+  keyExchangeCurve: CurveName = 'P-256',
 ) {
   const h = new Bytes();
-  const keyExchangeCode = { 'P-256': 0x0017, 'P-384': 0x0018 }[keyExchangeCurve];
+  const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
 
   h.writeUint8(0x16, chatty && 'record type: handshake');
   h.writeUint16(0x0301, chatty && 'TLS legacy record version 1.0 ([RFC 8446 §5.1](https://datatracker.ietf.org/doc/html/rfc8446#section-5.1))');
@@ -103,8 +104,9 @@ export default async function makeClientHello(
   const endKeyShare = h.writeLengthUint16(chatty && 'key share');
   if (chatty) {
     h.writeUint8(publicKey[0], 'legacy point format: always 4, which means uncompressed ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 §5.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))');
-    const yCoordStart = { 'P-256': 33, 'P-384': 49 }[keyExchangeCurve];
-    const yCoordEnd = { 'P-256': 65, 'P-384': 97 }[keyExchangeCurve];
+    const coordLength = coordBytesForCurve(keyExchangeCurve);
+    const yCoordStart = 1 + coordLength;
+    const yCoordEnd = yCoordStart + coordLength;
     h.writeBytes(publicKey.subarray(1, yCoordStart));
     h.comment('x coordinate');
     h.writeBytes(publicKey.subarray(yCoordStart, yCoordEnd));

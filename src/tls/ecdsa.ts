@@ -4,11 +4,17 @@ import { ASN1Bytes } from '../util/asn1bytes';
 import { universalTypeInteger } from './certUtils';
 import cs from '../util/cryptoProxy';
 
+export type CurveName = 'P-256' | 'P-384';
+
+export const groupCodeForCurve = (curve: CurveName) => ({ 'P-256': 0x0017, 'P-384': 0x0018 }[curve]);
+export const sharedSecretBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'P-384': 384 }[curve]);
+export const coordBytesForCurve = (curve: CurveName) => ({ 'P-256': 32, 'P-384': 48 }[curve]);
+
 export async function ecdsaVerify(
   sb: ASN1Bytes /* signature */,
   publicKey: Uint8Array<ArrayBuffer>,
   signedData: Uint8Array<ArrayBuffer>,
-  namedCurve: 'P-256' | 'P-384',
+  namedCurve: CurveName,
   hash: 'SHA-256' | 'SHA-384'
 ) {
   const [endSigDer] = await sb.expectASN1Sequence();
@@ -39,7 +45,7 @@ export async function ecdsaVerify(
       x.length < clampLength ? concat(new Uint8Array(clampLength - x.length), x) : // too short? left pad with zeroes
         x;  // right length: pass through
 
-  const intLength = namedCurve === 'P-256' ? 32 : 48;
+  const intLength = coordBytesForCurve(namedCurve);
   const signature = concat(clampToLength(sigR, intLength), clampToLength(sigS, intLength));
 
   const signatureKey = await cs.importKey('spki', publicKey, { name: 'ECDSA', namedCurve }, false, ['verify']);

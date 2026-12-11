@@ -1,8 +1,9 @@
 import { concat, equal } from '../util/array';
 import { Bytes } from '../util/bytes';
 import { hexFromU8 } from '../util/hex';
+import { coordBytesForCurve, groupCodeForCurve, type CurveName } from './ecdsa';
 
-export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, keyExchangeCurve: 'P-256' | 'P-384' = 'P-256') {
+export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, keyExchangeCurve: CurveName = 'P-256') {
   let serverPublicKey;
   let tlsVersionSpecified;
 
@@ -45,9 +46,10 @@ export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, 
         break;
 
       case 0x0033: {
-        const keyExchangeCode = { 'P-256': 0x0017, 'P-384': 0x0018 }[keyExchangeCurve];
-        const keyShareExpectedLength = { 'P-256': 65, 'P-384': 97 }[keyExchangeCurve];
-        const keyCoordLength = { 'P-256': 32, 'P-384': 48 }[keyExchangeCurve];
+        const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
+        const keyCoordLength = coordBytesForCurve(keyExchangeCurve);
+        const keyShareExpectedLength = 1 + keyCoordLength + keyCoordLength;
+
         await h.expectUint16(keyExchangeCode, chatty && `key share type: NIST ${keyExchangeCurve}`);
         const [endKeyShare, keyShareRemaining] = await h.expectLengthUint16('key share');
         const keyShareLength = keyShareRemaining();

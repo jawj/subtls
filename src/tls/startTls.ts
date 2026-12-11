@@ -16,6 +16,7 @@ import { log, appendLog } from '../presentation/log';
 import { TrustedCert, type RootCertsDatabase } from './cert';
 import cs from '../util/cryptoProxy';
 import { getRandomValues } from '../util/cryptoRandom';
+import { type CurveName } from './ecdsa';
 
 export async function startTls(
   host: string,
@@ -30,7 +31,7 @@ export async function startTls(
     writePreData?: Uint8Array<ArrayBuffer>,
     expectPreData?: Uint8Array<ArrayBuffer>,
     commentPreData?: string,
-    keyExchangeCurve?: 'P-256' | 'P-384',
+    keyExchangeCurve?: CurveName,
   } = {}
 ) {
   useSNI ??= true;
