@@ -1,6 +1,7 @@
 import { concat, equal } from '../util/array';
 import { Bytes } from '../util/bytes';
 import { hexFromU8 } from '../util/hex';
+import { cipherForCode } from './aesgcm';
 import { coordBytesForCurve, groupCodeForCurve, type CurveName } from './ecdsa';
 
 export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, keyExchangeCurve: CurveName = 'P-256') {
@@ -25,7 +26,11 @@ export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, 
   await h.expectUint8(sessionId.length, chatty && 'session ID length (matches client session ID)');
   await h.expectBytes(sessionId, chatty && 'session ID (matches client session ID)');
 
-  await h.expectUint16(0x1301, chatty && 'cipher (matches client hello)');
+  const cipherCode = await h.readUint16();
+  const cipher = cipherForCode(cipherCode);
+  if (!cipher) throw new Error(`Unsupported cipher 0x${hexFromU8([cipherCode >>> 8])}${hexFromU8([cipherCode & 0xff])}`);
+  chatty && h.comment(`cipher: ${cipher}`);
+
   await h.expectUint8(0x00, chatty && 'no compression');
 
   const [endExtensions, extensionsRemaining] = await h.expectLengthUint16(chatty && 'extensions');
@@ -83,5 +88,5 @@ export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, 
   if (tlsVersionSpecified !== true) throw new Error('No TLS version provided');
   if (serverPublicKey === undefined) throw new Error('No key provided');
 
-  return serverPublicKey;
+  return { cipher, serverPublicKey };
 }

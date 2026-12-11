@@ -5,7 +5,7 @@ import { bytesFromEncryptedTlsRecords, bytesFromTlsRecords, makeEncryptedTlsReco
 import { RecordType } from './tlsRecordUtils';
 import { getApplicationKeys, getHandshakeKeys } from './keys';
 import { hkdfExpandLabel } from './hkdf';
-import { Crypter } from './aesgcm';
+import { Crypter, hashBitsForCipher, keyBytesForCipher } from './aesgcm';
 import { parseEncryptedHandshake } from './parseEncryptedHandshake';
 import { Bytes } from '../util/bytes';
 import { concat, equal } from '../util/array';
@@ -76,7 +76,7 @@ export async function startTls(
 
   // parse server hello
   const serverHello = bytesFromTlsRecords(networkRead, RecordType.Handshake);
-  const serverPublicKey = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
+  const { serverPublicKey, cipher } = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
   chatty && log(appendLog, ...highlightBytes(serverHello.commentedString(false), LogColours.server));
 
   // parse dummy cipher change
@@ -88,10 +88,11 @@ export async function startTls(
   // handshake keys, encryption/decryption instances
   chatty && log('Both sides of the exchange now have everything they need to calculate the keys and IVs that will protect the rest of the handshake:');
   chatty && log('%c%s', `color: ${LogColours.header}`, 'handshake key computations ([source](https://github.com/jawj/subtls/blob/main/src/tls/keys.ts))');
+  const hashBits = hashBitsForCipher(cipher);
   const clientHelloContent = clientHelloData.subarray(5);  // cut off the 5-byte record header
   const serverHelloContent = serverHello.array();    // 5-byte record header is already excluded
   const hellos = concat(clientHelloContent, serverHelloContent);
-  const handshakeKeys = await getHandshakeKeys(serverPublicKey, ecdhKeys.privateKey, hellos, keyExchangeCurve, 256, 16);  // would be 384, 32 for AES256_SHA384
+  const handshakeKeys = await getHandshakeKeys(serverPublicKey, ecdhKeys.privateKey, hellos, keyExchangeCurve, hashBits, keyBytesForCipher(cipher));
   const serverHandshakeKey = await cs.importKey('raw', handshakeKeys.serverHandshakeKey, { name: 'AES-GCM' }, false, ['decrypt']);
   const handshakeDecrypter = new Crypter('decrypt', serverHandshakeKey, handshakeKeys.serverHandshakeIV);
   const clientHandshakeKey = await cs.importKey('raw', handshakeKeys.clientHandshakeKey, { name: 'AES-GCM' }, false, ['encrypt']);
@@ -105,6 +106,7 @@ export async function startTls(
     handshakeBytes,
     handshakeKeys.serverSecret,
     hellos,
+    cipher,
     rootCertsDatabase,
     requireServerTlsExtKeyUsage,
     requireDigitalSigKeyUsage,
@@ -140,12 +142,12 @@ export async function startTls(
 
   // hash of whole handshake (note: dummy cipher change is excluded)
   const wholeHandshake = concat(hellos, serverHandshake, clientCertRecordData);
-  const wholeHandshakeHashBuffer = await cs.digest('SHA-256', wholeHandshake);
+  const wholeHandshakeHashBuffer = await cs.digest(`SHA-${hashBits}`, wholeHandshake);
   const wholeHandshakeHash = new Uint8Array(wholeHandshakeHashBuffer);
 
   // client handshake finished
-  const finishedKey = await hkdfExpandLabel(handshakeKeys.clientSecret, 'finished', new Uint8Array(0), 32 /* = hashBytes */, 256);
-  const verifyHmacKey = await cs.importKey('raw', finishedKey, { name: 'HMAC', hash: { name: 'SHA-256' } }, false, ['sign']);
+  const finishedKey = await hkdfExpandLabel(handshakeKeys.clientSecret, 'finished', new Uint8Array(0), hashBits >>> 3, hashBits);
+  const verifyHmacKey = await cs.importKey('raw', finishedKey, { name: 'HMAC', hash: { name: `SHA-${hashBits}` } }, false, ['sign']);
   const verifyDataBuffer = await cs.sign('HMAC', verifyHmacKey, wholeHandshakeHash);
   const verifyData = new Uint8Array(verifyDataBuffer);
 
@@ -166,14 +168,14 @@ export async function startTls(
   let partialHandshakeHash = wholeHandshakeHash;
   if (clientCertRecordData.length > 0) {
     const partialHandshake = wholeHandshake.subarray(0, wholeHandshake.length - clientCertRecordData.length);
-    const partialHandshakeHashBuffer = await cs.digest('SHA-256', partialHandshake);
+    const partialHandshakeHashBuffer = await cs.digest(`SHA-${hashBits}`, partialHandshake);
     partialHandshakeHash = new Uint8Array(partialHandshakeHashBuffer);
   }
 
   // application keys, encryption/decryption instances
   chatty && log('Both parties now have what they need to calculate the keys and IVs that will protect the application data:');
   chatty && log('%c%s', `color: ${LogColours.header}`, 'application key computations ([source](https://github.com/jawj/subtls/blob/main/src/tls/keys.ts))');
-  const applicationKeys = await getApplicationKeys(handshakeKeys.handshakeSecret, partialHandshakeHash, 256, 16);
+  const applicationKeys = await getApplicationKeys(handshakeKeys.handshakeSecret, partialHandshakeHash, hashBitsForCipher(cipher), keyBytesForCipher(cipher));
   const clientApplicationKey = await cs.importKey('raw', applicationKeys.clientApplicationKey, { name: 'AES-GCM' }, true /* TODO make false */, ['encrypt']);
   const applicationEncrypter = new Crypter('encrypt', clientApplicationKey, applicationKeys.clientApplicationIV);
   const serverApplicationKey = await cs.importKey('raw', applicationKeys.serverApplicationKey, { name: 'AES-GCM' }, true /* TODO make false */, ['decrypt']);

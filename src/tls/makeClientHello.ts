@@ -31,6 +31,7 @@ export default async function makeClientHello(
   endSessionId();
 
   const endCiphers = h.writeLengthUint16(chatty && 'ciphers ([RFC 8446 appendix B4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-B.4))');
+  h.writeUint16(0x1302, chatty && 'cipher: TLS_AES_256_GCM_SHA384');
   h.writeUint16(0x1301, chatty && 'cipher: TLS_AES_128_GCM_SHA256');
   endCiphers();
 

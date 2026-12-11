@@ -11,7 +11,7 @@ export async function getHandshakeKeys(
   hellos: Uint8Array<ArrayBuffer>,
   keyExchangeCurve: CurveName,
   hashBits: 256 | 384,
-  keyLength: 16 | 32,  // 16 for AES128, 32 for AES256
+  keyBytes: 16 | 32,  // 16 for AES128, 32 for AES256
 ) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
@@ -45,10 +45,10 @@ export async function getHandshakeKeys(
   const serverSecret = await hkdfExpandLabel(handshakeSecret, 's hs traffic', hellosHash, hashBytes, hashBits);
   chatty && log(...highlightColonList('server secret: ' + hexFromU8(serverSecret)));
 
-  const clientHandshakeKey = await hkdfExpandLabel(clientSecret, 'key', new Uint8Array(0), keyLength, hashBits);
+  const clientHandshakeKey = await hkdfExpandLabel(clientSecret, 'key', new Uint8Array(0), keyBytes, hashBits);
   chatty && log(...highlightColonList('client handshake key: ' + hexFromU8(clientHandshakeKey)));
 
-  const serverHandshakeKey = await hkdfExpandLabel(serverSecret, 'key', new Uint8Array(0), keyLength, hashBits);
+  const serverHandshakeKey = await hkdfExpandLabel(serverSecret, 'key', new Uint8Array(0), keyBytes, hashBits);
   chatty && log(...highlightColonList('server handshake key: ' + hexFromU8(serverHandshakeKey)));
 
   const clientHandshakeIV = await hkdfExpandLabel(clientSecret, 'iv', new Uint8Array(0), 12, hashBits);
@@ -64,7 +64,7 @@ export async function getApplicationKeys(
   handshakeSecret: Uint8Array<ArrayBuffer>,
   handshakeHash: Uint8Array<ArrayBuffer>,
   hashBits: 256 | 384,
-  keyLength: 16 | 32,  // 16 for ASE128, 32 for AES256
+  keyBytes: 16 | 32,  // 16 for AES128, 32 for AES256
 ) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
@@ -85,10 +85,10 @@ export async function getApplicationKeys(
   const serverSecret = await hkdfExpandLabel(masterSecret, 's ap traffic', handshakeHash, hashBytes, hashBits);
   chatty && log(...highlightColonList('server secret: ' + hexFromU8(serverSecret)));
 
-  const clientApplicationKey = await hkdfExpandLabel(clientSecret, 'key', new Uint8Array(0), keyLength, hashBits);
+  const clientApplicationKey = await hkdfExpandLabel(clientSecret, 'key', new Uint8Array(0), keyBytes, hashBits);
   chatty && log(...highlightColonList('client application key: ' + hexFromU8(clientApplicationKey)));
 
-  const serverApplicationKey = await hkdfExpandLabel(serverSecret, 'key', new Uint8Array(0), keyLength, hashBits);
+  const serverApplicationKey = await hkdfExpandLabel(serverSecret, 'key', new Uint8Array(0), keyBytes, hashBits);
   chatty && log(...highlightColonList('server application key: ' + hexFromU8(serverApplicationKey)));
 
   const clientApplicationIV = await hkdfExpandLabel(clientSecret, 'iv', new Uint8Array(0), 12, hashBits);

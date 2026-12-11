@@ -10,6 +10,7 @@ import { ASN1Bytes } from '../util/asn1bytes';
 import { hexFromU8 } from '../util/hex';
 import { ecdsaVerify } from './ecdsa';
 import { verifyCerts } from './verifyCerts';
+import { hashBitsForCipher, type CipherName } from './aesgcm';
 
 const txtEnc = new TextEncoder();
 
@@ -18,11 +19,13 @@ export async function parseEncryptedHandshake(
   hs: ASN1Bytes,
   serverSecret: Uint8Array<ArrayBuffer>,
   hellos: Uint8Array<ArrayBuffer>,
+  cipher: CipherName,
   rootCertsDatabase: RootCertsDatabase,
   requireServerTlsExtKeyUsage = true,
   requireDigitalSigKeyUsage = true,
 ) {
   let protocolFromALPN = undefined;
+  const hashBits = hashBitsForCipher(cipher);
 
   await hs.expectUint8(0x08, chatty && 'handshake record type: encrypted extensions ([RFC 8446 §4.3.1](https://datatracker.ietf.org/doc/html/rfc8446#section-4.3.1))');
   const [eeMessageEnd] = await hs.expectLengthUint24();
@@ -159,7 +162,7 @@ export async function parseEncryptedHandshake(
   // certificate verify
   const certVerifyHandshakeData = hs.data.subarray(0, hs.offset);
   const certVerifyData = concat(hellos, certVerifyHandshakeData);
-  const certVerifyHashBuffer = await cs.digest('SHA-256', certVerifyData);
+  const certVerifyHashBuffer = await cs.digest(`SHA-${hashBits}`, certVerifyData);
   const certVerifyHash = new Uint8Array(certVerifyHashBuffer);
   const certVerifySignedData = concat(txtEnc.encode(' '.repeat(64) + 'TLS 1.3, server CertificateVerify'), [0x00], certVerifyHash);
 
@@ -211,9 +214,9 @@ export async function parseEncryptedHandshake(
   // handshake verify
   const verifyHandshakeData = hs.data.subarray(0, hs.offset);
   const verifyData = concat(hellos, verifyHandshakeData);
-  const finishedKey = await hkdfExpandLabel(serverSecret, 'finished', new Uint8Array(0), 32, 256);
-  const finishedHash = await cs.digest('SHA-256', verifyData);
-  const hmacKey = await cs.importKey('raw', finishedKey, { name: 'HMAC', hash: { name: 'SHA-256' } }, false, ['sign']);
+  const finishedKey = await hkdfExpandLabel(serverSecret, 'finished', new Uint8Array(0), hashBits >>> 3, hashBits);
+  const finishedHash = await cs.digest(`SHA-${hashBits}`, verifyData);
+  const hmacKey = await cs.importKey('raw', finishedKey, { name: 'HMAC', hash: { name: `SHA-${hashBits}` } }, false, ['sign']);
   const correctVerifyHashBuffer = await cs.sign('HMAC', hmacKey, finishedHash);
   const correctVerifyHash = new Uint8Array(correctVerifyHashBuffer);
 

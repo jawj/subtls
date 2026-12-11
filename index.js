@@ -1322,6 +1322,7 @@ P-256") {
   h.writeBytes(sessionId);
   endSessionId();
   const endCiphers = h.writeLengthUint16(0);
+  h.writeUint16(4866, 0);
   h.writeUint16(4865, 0);
   endCiphers();
   const endCompressionMethods = h.writeLengthUint8(0);
@@ -1405,6 +1406,48 @@ rg/doc/html/rfc8422#section-5.4.1))");
   return h;
 }
 
+// src/tls/aesgcm.ts
+var cipherForCode = (code) => ({ 4865: "TLS_AES_128_GCM_SHA256", 4866: "TLS_AES_256_GCM_SHA384" })[code];
+var hashBitsForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 256, TLS_AES_256_GCM_SHA384: 384 })[cipher];
+var keyBytesForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 16, TLS_AES_256_GCM_SHA384: 32 })[cipher];
+var Crypter = class {
+  constructor(mode, key, initialIv) {
+    __publicField(this, "mode", mode);
+    __publicField(this, "key", key);
+    __publicField(this, "initialIv", initialIv);
+    __publicField(this, "recordsProcessed", 0n);
+    __publicField(this, "priorPromise", Promise.resolve(new Uint8Array()));
+  }
+  // The `Promise`s returned by successive calls to this function always resolve in sequence,
+  // which is not true for `processUnsequenced` in Node (even if it seems to be in browsers)
+  async process(data, authTagLength, additionalData) {
+    return this.sequence(this.processUnsequenced(data, authTagLength, additionalData));
+  }
+  async sequence(promise) {
+    const sequenced = this.priorPromise.then(() => promise);
+    this.priorPromise = sequenced;
+    return sequenced;
+  }
+  // data is plainText for encrypt, concat(ciphertext, authTag) for decrypt
+  async processUnsequenced(data, authTagByteLength, additionalData) {
+    const recordIndex = this.recordsProcessed;
+    this.recordsProcessed += 1n;
+    const iv = this.initialIv.slice();
+    const ivLength = BigInt(iv.length);
+    const lastIndex = ivLength - 1n;
+    for (let i = 0n; i < ivLength; i++) {
+      const shifted = recordIndex >> (i << 3n);
+      if (shifted === 0n) break;
+      iv[Number(lastIndex - i)] ^= Number(shifted & 0xffn);
+    }
+    const authTagBitLength = authTagByteLength << 3;
+    const algorithm = { name: "AES-GCM", iv, tagLength: authTagBitLength, additionalData };
+    const resultBuffer = await cryptoProxy_default[this.mode](algorithm, this.key, data);
+    const result = new Uint8Array(resultBuffer);
+    return result;
+  }
+};
+
 // src/tls/parseServerHello.ts
 async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
   let serverPublicKey;
@@ -1451,7 +1494,10 @@ async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
   ])) throw new Error("Unexpected HelloRetryRequest");
   await h.expectUint8(sessionId.length, 0);
   await h.expectBytes(sessionId, 0);
-  await h.expectUint16(4865, 0);
+  const cipherCode = await h.readUint16();
+  const cipher = cipherForCode(cipherCode);
+  if (!cipher) throw new Error(`Unsupported cipher 0x${hexFromU8([cipherCode >>> 8])}${hexFromU8([cipherCode &
+  255])}`);
   await h.expectUint8(0, 0);
   const [endExtensions, extensionsRemaining] = await h.expectLengthUint16(0);
   while (extensionsRemaining() > 0) {
@@ -1499,7 +1545,7 @@ es of key share, but got ${keyShareLength}`);
   endServerHello();
   if (tlsVersionSpecified !== true) throw new Error("No TLS version provided");
   if (serverPublicKey === void 0) throw new Error("No key provided");
-  return serverPublicKey;
+  return { cipher, serverPublicKey };
 }
 
 // src/util/asn1bytes.ts
@@ -1954,7 +2000,7 @@ async function hkdfExpandLabel(key, label, context, length, hashBits) {
 }
 
 // src/tls/keys.ts
-async function getHandshakeKeys(serverPublicKey, privateKey, hellos, keyExchangeCurve, hashBits, keyLength) {
+async function getHandshakeKeys(serverPublicKey, privateKey, hellos, keyExchangeCurve, hashBits, keyBytes) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
   const publicKey = await cryptoProxy_default.importKey("raw", serverPublicKey, { name: "ECDH", namedCurve: keyExchangeCurve },
@@ -1972,14 +2018,14 @@ async function getHandshakeKeys(serverPublicKey, privateKey, hellos, keyExchange
   const handshakeSecret = await hkdfExtract(derivedSecret, sharedSecret, hashBits);
   const clientSecret = await hkdfExpandLabel(handshakeSecret, "c hs traffic", hellosHash, hashBytes, hashBits);
   const serverSecret = await hkdfExpandLabel(handshakeSecret, "s hs traffic", hellosHash, hashBytes, hashBits);
-  const clientHandshakeKey = await hkdfExpandLabel(clientSecret, "key", new Uint8Array(0), keyLength, hashBits);
-  const serverHandshakeKey = await hkdfExpandLabel(serverSecret, "key", new Uint8Array(0), keyLength, hashBits);
+  const clientHandshakeKey = await hkdfExpandLabel(clientSecret, "key", new Uint8Array(0), keyBytes, hashBits);
+  const serverHandshakeKey = await hkdfExpandLabel(serverSecret, "key", new Uint8Array(0), keyBytes, hashBits);
   const clientHandshakeIV = await hkdfExpandLabel(clientSecret, "iv", new Uint8Array(0), 12, hashBits);
   const serverHandshakeIV = await hkdfExpandLabel(serverSecret, "iv", new Uint8Array(0), 12, hashBits);
   return { serverHandshakeKey, serverHandshakeIV, clientHandshakeKey, clientHandshakeIV, handshakeSecret, clientSecret,
   serverSecret };
 }
-async function getApplicationKeys(handshakeSecret, handshakeHash, hashBits, keyLength) {
+async function getApplicationKeys(handshakeSecret, handshakeHash, hashBits, keyBytes) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
   const emptyHashBuffer = await cryptoProxy_default.digest(`SHA-${hashBits}`, new Uint8Array(0));
@@ -1988,51 +2034,12 @@ async function getApplicationKeys(handshakeSecret, handshakeHash, hashBits, keyL
   const masterSecret = await hkdfExtract(derivedSecret, zeroKey, hashBits);
   const clientSecret = await hkdfExpandLabel(masterSecret, "c ap traffic", handshakeHash, hashBytes, hashBits);
   const serverSecret = await hkdfExpandLabel(masterSecret, "s ap traffic", handshakeHash, hashBytes, hashBits);
-  const clientApplicationKey = await hkdfExpandLabel(clientSecret, "key", new Uint8Array(0), keyLength, hashBits);
-  const serverApplicationKey = await hkdfExpandLabel(serverSecret, "key", new Uint8Array(0), keyLength, hashBits);
+  const clientApplicationKey = await hkdfExpandLabel(clientSecret, "key", new Uint8Array(0), keyBytes, hashBits);
+  const serverApplicationKey = await hkdfExpandLabel(serverSecret, "key", new Uint8Array(0), keyBytes, hashBits);
   const clientApplicationIV = await hkdfExpandLabel(clientSecret, "iv", new Uint8Array(0), 12, hashBits);
   const serverApplicationIV = await hkdfExpandLabel(serverSecret, "iv", new Uint8Array(0), 12, hashBits);
   return { serverApplicationKey, serverApplicationIV, clientApplicationKey, clientApplicationIV };
 }
-
-// src/tls/aesgcm.ts
-var Crypter = class {
-  constructor(mode, key, initialIv) {
-    __publicField(this, "mode", mode);
-    __publicField(this, "key", key);
-    __publicField(this, "initialIv", initialIv);
-    __publicField(this, "recordsProcessed", 0n);
-    __publicField(this, "priorPromise", Promise.resolve(new Uint8Array()));
-  }
-  // The `Promise`s returned by successive calls to this function always resolve in sequence,
-  // which is not true for `processUnsequenced` in Node (even if it seems to be in browsers)
-  async process(data, authTagLength, additionalData) {
-    return this.sequence(this.processUnsequenced(data, authTagLength, additionalData));
-  }
-  async sequence(promise) {
-    const sequenced = this.priorPromise.then(() => promise);
-    this.priorPromise = sequenced;
-    return sequenced;
-  }
-  // data is plainText for encrypt, concat(ciphertext, authTag) for decrypt
-  async processUnsequenced(data, authTagByteLength, additionalData) {
-    const recordIndex = this.recordsProcessed;
-    this.recordsProcessed += 1n;
-    const iv = this.initialIv.slice();
-    const ivLength = BigInt(iv.length);
-    const lastIndex = ivLength - 1n;
-    for (let i = 0n; i < ivLength; i++) {
-      const shifted = recordIndex >> (i << 3n);
-      if (shifted === 0n) break;
-      iv[Number(lastIndex - i)] ^= Number(shifted & 0xffn);
-    }
-    const authTagBitLength = authTagByteLength << 3;
-    const algorithm = { name: "AES-GCM", iv, tagLength: authTagBitLength, additionalData };
-    const resultBuffer = await cryptoProxy_default[this.mode](algorithm, this.key, data);
-    const result = new Uint8Array(resultBuffer);
-    return result;
-  }
-};
 
 // src/tls/cert.ts
 var allKeyUsages = [
@@ -2500,8 +2507,9 @@ SSA-PKCS1-v1_5", hash }, false, ["verify"]);
 
 // src/tls/parseEncryptedHandshake.ts
 var txtEnc3 = new TextEncoder();
-async function parseEncryptedHandshake(host, hs, serverSecret, hellos, rootCertsDatabase, requireServerTlsExtKeyUsage = true, requireDigitalSigKeyUsage = true) {
+async function parseEncryptedHandshake(host, hs, serverSecret, hellos, cipher, rootCertsDatabase, requireServerTlsExtKeyUsage = true, requireDigitalSigKeyUsage = true) {
   let protocolFromALPN = void 0;
+  const hashBits = hashBitsForCipher(cipher);
   await hs.expectUint8(8, 0);
   const [eeMessageEnd] = await hs.expectLengthUint24();
   const [extEnd, extRemaining] = await hs.expectLengthUint16(0);
@@ -2584,7 +2592,7 @@ async function parseEncryptedHandshake(host, hs, serverSecret, hellos, rootCerts
   const userCert = certs[0];
   const certVerifyHandshakeData = hs.data.subarray(0, hs.offset);
   const certVerifyData = concat(hellos, certVerifyHandshakeData);
-  const certVerifyHashBuffer = await cryptoProxy_default.digest("SHA-256", certVerifyData);
+  const certVerifyHashBuffer = await cryptoProxy_default.digest(`SHA-${hashBits}`, certVerifyData);
   const certVerifyHash = new Uint8Array(certVerifyHashBuffer);
   const certVerifySignedData = concat(txtEnc3.encode(" ".repeat(64) + "TLS 1.3, server CertificateVerify"), [0],
   certVerifyHash);
@@ -2617,10 +2625,10 @@ async function parseEncryptedHandshake(host, hs, serverSecret, hellos, rootCerts
   endCertVerifyPayload();
   const verifyHandshakeData = hs.data.subarray(0, hs.offset);
   const verifyData = concat(hellos, verifyHandshakeData);
-  const finishedKey = await hkdfExpandLabel(serverSecret, "finished", new Uint8Array(0), 32, 256);
-  const finishedHash = await cryptoProxy_default.digest("SHA-256", verifyData);
-  const hmacKey = await cryptoProxy_default.importKey("raw", finishedKey, { name: "HMAC", hash: { name: "SHA-2\
-56" } }, false, ["sign"]);
+  const finishedKey = await hkdfExpandLabel(serverSecret, "finished", new Uint8Array(0), hashBits >>> 3, hashBits);
+  const finishedHash = await cryptoProxy_default.digest(`SHA-${hashBits}`, verifyData);
+  const hmacKey = await cryptoProxy_default.importKey("raw", finishedKey, { name: "HMAC", hash: { name: `SHA-${hashBits}` } },
+  false, ["sign"]);
   const correctVerifyHashBuffer = await cryptoProxy_default.sign("HMAC", hmacKey, finishedHash);
   const correctVerifyHash = new Uint8Array(correctVerifyHashBuffer);
   await hs.expectUint8(20, 0);
@@ -2672,14 +2680,15 @@ s.xargs.org). It\u2019s identified by coordinates x and y.");
 pectation");
   }
   const serverHello = bytesFromTlsRecords(networkRead, 22 /* Handshake */);
-  const serverPublicKey = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
+  const { serverPublicKey, cipher } = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
   const ccipher = bytesFromTlsRecords(networkRead, 20 /* ChangeCipherSpec */);
   await ccipher.expectUint8(1, 0);
+  const hashBits = hashBitsForCipher(cipher);
   const clientHelloContent = clientHelloData.subarray(5);
   const serverHelloContent = serverHello.array();
   const hellos = concat(clientHelloContent, serverHelloContent);
   const handshakeKeys = await getHandshakeKeys(serverPublicKey, ecdhKeys.privateKey, hellos, keyExchangeCurve,
-  256, 16);
+  hashBits, keyBytesForCipher(cipher));
   const serverHandshakeKey = await cryptoProxy_default.importKey("raw", handshakeKeys.serverHandshakeKey, { name: "\
 AES-GCM" }, false, ["decrypt"]);
   const handshakeDecrypter = new Crypter("decrypt", serverHandshakeKey, handshakeKeys.serverHandshakeIV);
@@ -2692,6 +2701,7 @@ AES-GCM" }, false, ["encrypt"]);
     handshakeBytes,
     handshakeKeys.serverSecret,
     hellos,
+    cipher,
     rootCertsDatabase,
     requireServerTlsExtKeyUsage,
     requireDigitalSigKeyUsage
@@ -2714,11 +2724,12 @@ AES-GCM" }, false, ["encrypt"]);
     clientCertRecordData = clientCertRecord.array();
   }
   const wholeHandshake = concat(hellos, serverHandshake, clientCertRecordData);
-  const wholeHandshakeHashBuffer = await cryptoProxy_default.digest("SHA-256", wholeHandshake);
+  const wholeHandshakeHashBuffer = await cryptoProxy_default.digest(`SHA-${hashBits}`, wholeHandshake);
   const wholeHandshakeHash = new Uint8Array(wholeHandshakeHashBuffer);
-  const finishedKey = await hkdfExpandLabel(handshakeKeys.clientSecret, "finished", new Uint8Array(0), 32, 256);
-  const verifyHmacKey = await cryptoProxy_default.importKey("raw", finishedKey, { name: "HMAC", hash: { name: "\
-SHA-256" } }, false, ["sign"]);
+  const finishedKey = await hkdfExpandLabel(handshakeKeys.clientSecret, "finished", new Uint8Array(0), hashBits >>>
+  3, hashBits);
+  const verifyHmacKey = await cryptoProxy_default.importKey("raw", finishedKey, { name: "HMAC", hash: { name: `\
+SHA-${hashBits}` } }, false, ["sign"]);
   const verifyDataBuffer = await cryptoProxy_default.sign("HMAC", verifyHmacKey, wholeHandshakeHash);
   const verifyData = new Uint8Array(verifyDataBuffer);
   const clientFinishedRecord = new Bytes();
@@ -2732,10 +2743,11 @@ SHA-256" } }, false, ["sign"]);
   let partialHandshakeHash = wholeHandshakeHash;
   if (clientCertRecordData.length > 0) {
     const partialHandshake = wholeHandshake.subarray(0, wholeHandshake.length - clientCertRecordData.length);
-    const partialHandshakeHashBuffer = await cryptoProxy_default.digest("SHA-256", partialHandshake);
+    const partialHandshakeHashBuffer = await cryptoProxy_default.digest(`SHA-${hashBits}`, partialHandshake);
     partialHandshakeHash = new Uint8Array(partialHandshakeHashBuffer);
   }
-  const applicationKeys = await getApplicationKeys(handshakeKeys.handshakeSecret, partialHandshakeHash, 256, 16);
+  const applicationKeys = await getApplicationKeys(handshakeKeys.handshakeSecret, partialHandshakeHash, hashBitsForCipher(
+  cipher), keyBytesForCipher(cipher));
   const clientApplicationKey = await cryptoProxy_default.importKey("raw", applicationKeys.clientApplicationKey,
   { name: "AES-GCM" }, true, ["encrypt"]);
   const applicationEncrypter = new Crypter("encrypt", clientApplicationKey, applicationKeys.clientApplicationIV);
