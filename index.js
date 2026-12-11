@@ -1411,9 +1411,14 @@ async function makeClientHello(host, keys, sessionId, useSNI = true, protocolsFo
   h.writeUint8(0, 0);
   endFormatTypes();
   endFormatTypesExt();
+  const greaseByteArr = new Uint8Array(1);
+  await getRandomValues(greaseByteArr);
+  const greaseByte = greaseByteArr[0] & 240 | 10;
+  const greaseGroup = greaseByte << 8 | greaseByte;
   h.writeUint16(10, 0);
   const endGroupsExt = h.writeLengthUint16(0);
   const endGroups = h.writeLengthUint16(0);
+  h.writeUint16(greaseGroup, 0);
   for (const curve of keyExchangeCurves) {
     h.writeUint16(groupCodeForCurve(curve), 0);
   }
@@ -2709,8 +2714,8 @@ urves.xargs.org). It\u2019s identified by coordinates x and y.");
   if (0) {
     const remainingCurves = keyExchangeCurves.slice(1);
     if (remainingCurves.length > 0) {
-      log7(`We generate public/private key pairs in the same way for the other curves we\u2019ll offer: ${remainingCurves.
-      join(", ")}.`);
+      log7(`We generate public/private key pairs in a similar way for the other curves we\u2019ll offer the server:\
+ ${remainingCurves.join(", ")}.`);
     }
   }
   const sessionId = new Uint8Array(32);

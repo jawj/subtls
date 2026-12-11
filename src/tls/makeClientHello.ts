@@ -77,9 +77,15 @@ export default async function makeClientHello(
   endFormatTypes();
   endFormatTypesExt();
 
+  const greaseByteArr = new Uint8Array(1);
+  await getRandomValues(greaseByteArr);
+  const greaseByte = greaseByteArr[0] & 0xf0 | 0x0a;
+  const greaseGroup = greaseByte << 8 | greaseByte;
+
   h.writeUint16(0x000a, chatty && 'extension type: supported groups for key exchange ([RFC 8446 §4.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))');
   const endGroupsExt = h.writeLengthUint16(chatty && 'groups data');
   const endGroups = h.writeLengthUint16(chatty && 'groups');
+  h.writeUint16(greaseGroup, chatty && 'group: GREASE ([RFC 8701](https://datatracker.ietf.org/doc/html/rfc8701)). This is not a real group: the idea is to ensure servers don’t seize up on future values they should just ignore.');
   for (const curve of keyExchangeCurves) {
     h.writeUint16(groupCodeForCurve(curve), chatty && `group: elliptic curve ${curve}`);
   }
@@ -115,7 +121,7 @@ export default async function makeClientHello(
       h.comment('u coordinate ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 7748 §5](https://datatracker.ietf.org/doc/html/rfc7748#section-5))');
 
     } else if (chatty) {
-      h.writeUint8(rawPublicKey[0],'legacy point format: always 4, which means uncompressed ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 §5.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))');
+      h.writeUint8(rawPublicKey[0], 'legacy point format: always 4, which means uncompressed ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 §5.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))');
       const coordLength = coordBytesForCurve(curve);
       const yCoordStart = 1 + coordLength;
       const yCoordEnd = yCoordStart + coordLength;

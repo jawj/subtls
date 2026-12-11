@@ -16,7 +16,7 @@ import { log, appendLog } from '../presentation/log';
 import { TrustedCert, type RootCertsDatabase } from './cert';
 import cs from '../util/cryptoProxy';
 import { getRandomValues } from '../util/cryptoRandom';
-import { curvesStrongestFirst, isMontgomeryCurve, keyArgForCurve,privateKeyBitsForCurve, type CurveName } from './ecdsa';
+import { curvesStrongestFirst, isMontgomeryCurve, keyArgForCurve, privateKeyBitsForCurve, type CurveName } from './ecdsa';
 
 export type Keys = Partial<Record<CurveName, { keypair: CryptoKeyPair, rawPublicKey: Uint8Array<ArrayBuffer> }>>;
 
@@ -73,7 +73,7 @@ export async function startTls(
   if (chatty) {
     const remainingCurves = keyExchangeCurves.slice(1);
     if (remainingCurves.length > 0) {
-      log(`We generate public/private key pairs in the same way for the other curves we’ll offer: ${remainingCurves.join(', ')}.`);
+      log(`We generate public/private key pairs in a similar way for the other curves we’ll offer the server: ${remainingCurves.join(', ')}.`);
     }
   }
 

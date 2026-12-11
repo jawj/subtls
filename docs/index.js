@@ -1436,9 +1436,14 @@ async function makeClientHello(host, keys, sessionId, useSNI = true, protocolsFo
   h.writeUint8(0, "point format: uncompressed");
   endFormatTypes();
   endFormatTypesExt();
+  const greaseByteArr = new Uint8Array(1);
+  await getRandomValues(greaseByteArr);
+  const greaseByte = greaseByteArr[0] & 240 | 10;
+  const greaseGroup = greaseByte << 8 | greaseByte;
   h.writeUint16(10, "extension type: supported groups for key exchange ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))");
   const endGroupsExt = h.writeLengthUint16("groups data");
   const endGroups = h.writeLengthUint16("groups");
+  h.writeUint16(greaseGroup, "group: GREASE ([RFC 8701](https://datatracker.ietf.org/doc/html/rfc8701)). This is not a real group: the idea is to ensure servers don\u2019t seize up on future values they should just ignore.");
   for (const curve of keyExchangeCurves) {
     h.writeUint16(groupCodeForCurve(curve), `group: elliptic curve ${curve}`);
   }
@@ -2797,7 +2802,7 @@ async function startTls(host, rootCertsDatabase, networkRead, networkWrite, { us
   if (1) {
     const remainingCurves = keyExchangeCurves.slice(1);
     if (remainingCurves.length > 0) {
-      log(`We generate public/private key pairs in the same way for the other curves we\u2019ll offer: ${remainingCurves.join(", ")}.`);
+      log(`We generate public/private key pairs in a similar way for the other curves we\u2019ll offer the server: ${remainingCurves.join(", ")}.`);
     }
   }
   log("Now we have one or more public/private key pairs, we can start the TLS handshake by sending a client hello message ([source](https://github.com/jawj/subtls/blob/main/src/tls/makeClientHello.ts)). This includes the public key(s):");
