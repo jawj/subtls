@@ -904,6 +904,64 @@ async function getRandomValues(...args) {
   return c2.getRandomValues(...args);
 }
 
+// src/util/cryptoProxy.ts
+var subtleCrypto = typeof crypto !== "undefined" && crypto.subtle !== void 0 ? Promise.resolve(crypto.subtle) : (
+  // browsers and Node 19+
+  import("crypto").then((c2) => c2.webcrypto.subtle)
+);
+function subtleCryptoMethod(method, args) {
+  return subtleCrypto.then((cs) => cs[method](...args));
+}
+var cryptoProxy_default = new Proxy({}, {
+  get(target, property) {
+    return (...args) => subtleCryptoMethod(property, args);
+  }
+});
+
+// src/tls/aesgcm.ts
+var ciphersStrongestFirst = ["TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"];
+var codeForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 4865, TLS_AES_256_GCM_SHA384: 4866 })[cipher];
+var cipherForCode = (code) => ({ 4865: "TLS_AES_128_GCM_SHA256", 4866: "TLS_AES_256_GCM_SHA384" })[code];
+var hashBitsForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 256, TLS_AES_256_GCM_SHA384: 384 })[cipher];
+var keyBytesForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 16, TLS_AES_256_GCM_SHA384: 32 })[cipher];
+var Crypter = class {
+  constructor(mode, key, initialIv) {
+    __publicField(this, "mode", mode);
+    __publicField(this, "key", key);
+    __publicField(this, "initialIv", initialIv);
+    __publicField(this, "recordsProcessed", 0n);
+    __publicField(this, "priorPromise", Promise.resolve(new Uint8Array()));
+  }
+  // The `Promise`s returned by successive calls to this function always resolve in sequence,
+  // which is not true for `processUnsequenced` in Node (even if it seems to be in browsers)
+  async process(data, authTagLength, additionalData) {
+    return this.sequence(this.processUnsequenced(data, authTagLength, additionalData));
+  }
+  async sequence(promise) {
+    const sequenced = this.priorPromise.then(() => promise);
+    this.priorPromise = sequenced;
+    return sequenced;
+  }
+  // data is plainText for encrypt, concat(ciphertext, authTag) for decrypt
+  async processUnsequenced(data, authTagByteLength, additionalData) {
+    const recordIndex = this.recordsProcessed;
+    this.recordsProcessed += 1n;
+    const iv = this.initialIv.slice();
+    const ivLength = BigInt(iv.length);
+    const lastIndex = ivLength - 1n;
+    for (let i = 0n; i < ivLength; i++) {
+      const shifted = recordIndex >> (i << 3n);
+      if (shifted === 0n) break;
+      iv[Number(lastIndex - i)] ^= Number(shifted & 0xffn);
+    }
+    const authTagBitLength = authTagByteLength << 3;
+    const algorithm = { name: "AES-GCM", iv, tagLength: authTagBitLength, additionalData };
+    const resultBuffer = await cryptoProxy_default[this.mode](algorithm, this.key, data);
+    const result = new Uint8Array(resultBuffer);
+    return result;
+  }
+};
+
 // src/util/hex.ts
 function u8FromHex(hex) {
   return new Uint8Array(Array.from(hex.matchAll(/[0-9a-f]{2}/g)).map((hex2) => parseInt(hex2[0], 16)));
@@ -1282,25 +1340,20 @@ function descriptionForAlgorithm(algo) {
   return _descriptionForAlgorithm(algo).join(" / ");
 }
 
-// src/util/cryptoProxy.ts
-var subtleCrypto = typeof crypto !== "undefined" && crypto.subtle !== void 0 ? Promise.resolve(crypto.subtle) : (
-  // browsers and Node 19+
-  import("crypto").then((c2) => c2.webcrypto.subtle)
-);
-function subtleCryptoMethod(method, args) {
-  return subtleCrypto.then((cs) => cs[method](...args));
-}
-var cryptoProxy_default = new Proxy({}, {
-  get(target, property) {
-    return (...args) => subtleCryptoMethod(property, args);
-  }
-});
-
 // src/tls/ecdsa.ts
-var groupCodeForCurve = (curve) => ({ "P-256": 23, "P-384": 24 })[curve];
-var privateKeyBitsForCurve = (curve) => ({ "P-256": 256, "P-384": 384 })[curve];
-var sharedSecretBitsForCurve = (curve) => ({ "P-256": 256, "P-384": 384 })[curve];
-var coordBytesForCurve = (curve) => ({ "P-256": 32, "P-384": 48 })[curve];
+var curvesStrongestFirst = ["P-384", "X25519", "P-256"];
+var keyArgForCurve = (curve) => ({
+  "P-256": { name: "ECDH", namedCurve: "P-256" },
+  "P-384": { name: "ECDH", namedCurve: "P-384" },
+  "X25519": { name: "X25519" }
+})[curve];
+var groupCodeForCurve = (curve) => ({ "P-256": 23, "P-384": 24, "X25519": 29 })[curve];
+var curveForGroupCode = (code) => ({ 23: "P-256", 24: "P-384", 29: "X25519" })[code];
+var privateKeyBitsForCurve = (curve) => ({ "P-256": 256, "X25519": 256, "P-384": 384 })[curve];
+var sharedSecretBitsForCurve = (curve) => ({ "P-256": 256, "X25519": 256, "P-384": 384 })[curve];
+var coordBytesForCurve = (curve) => ({ "P-256": 32, "X25519": 32, "P-384": 48 })[curve];
+var isMontgomeryCurve = (curve) => curve === "X25519";
+var rawPublicKeyBytesForCurve = (curve) => isMontgomeryCurve(curve) ? coordBytesForCurve(curve) : 1 + 2 * coordBytesForCurve(curve);
 async function ecdsaVerify(sb, publicKey, signedData, namedCurve, hash) {
   const [endSigDer] = await sb.expectASN1Sequence();
   await sb.expectUint8(universalTypeInteger, "integer: signature \u2014 r");
@@ -1330,9 +1383,8 @@ async function ecdsaVerify(sb, publicKey, signedData, namedCurve, hash) {
 }
 
 // src/tls/makeClientHello.ts
-async function makeClientHello(host, publicKey, sessionId, useSNI = true, protocolsForALPN, keyExchangeCurve = "P-256") {
+async function makeClientHello(host, keys, sessionId, useSNI = true, protocolsForALPN, keyExchangeCurves = curvesStrongestFirst, ciphers = ciphersStrongestFirst) {
   const h = new Bytes();
-  const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
   h.writeUint8(22, "record type: handshake");
   h.writeUint16(769, "TLS legacy record version 1.0 ([RFC 8446 \xA75.1](https://datatracker.ietf.org/doc/html/rfc8446#section-5.1))");
   const endRecordHeader = h.writeLengthUint16("TLS record");
@@ -1345,9 +1397,10 @@ async function makeClientHello(host, publicKey, sessionId, useSNI = true, protoc
   h.writeBytes(sessionId);
   h.comment("session ID (middlebox compatibility again: [RFC 8446 appendix D4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-D.4))");
   endSessionId();
-  const endCiphers = h.writeLengthUint16("ciphers ([RFC 8446 appendix B4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-B.4))");
-  h.writeUint16(4866, "cipher: TLS_AES_256_GCM_SHA384");
-  h.writeUint16(4865, "cipher: TLS_AES_128_GCM_SHA256");
+  const endCiphers = h.writeLengthUint16("supported ciphers ([RFC 8446 appendix B4](https://datatracker.ietf.org/doc/html/rfc8446#appendix-B.4))");
+  for (const cipher of ciphers) {
+    h.writeUint16(codeForCipher(cipher), `cipher: ${cipher}`);
+  }
   endCiphers();
   const endCompressionMethods = h.writeLengthUint8("compression methods");
   h.writeUint8(0, "compression method: none");
@@ -1386,7 +1439,9 @@ async function makeClientHello(host, publicKey, sessionId, useSNI = true, protoc
   h.writeUint16(10, "extension type: supported groups for key exchange ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))");
   const endGroupsExt = h.writeLengthUint16("groups data");
   const endGroups = h.writeLengthUint16("groups");
-  h.writeUint16(keyExchangeCode, `group: elliptic curve ${keyExchangeCurve}`);
+  for (const curve of keyExchangeCurves) {
+    h.writeUint16(groupCodeForCurve(curve), `group: elliptic curve ${curve}`);
+  }
   endGroups();
   endGroupsExt();
   h.writeUint16(13, "extension type: signature algorithms ([RFC 8446 \xA74.2.3](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.3))");
@@ -1406,21 +1461,27 @@ async function makeClientHello(host, publicKey, sessionId, useSNI = true, protoc
   h.writeUint16(51, "extension type: key share ([RFC 8446 \xA74.2.8](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8))");
   const endKeyShareExt = h.writeLengthUint16("key share data");
   const endKeyShares = h.writeLengthUint16("key shares");
-  h.writeUint16(keyExchangeCode, `NIST ${keyExchangeCurve} key share ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))`);
-  const endKeyShare = h.writeLengthUint16("key share");
-  if (1) {
-    h.writeUint8(publicKey[0], "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
-    const coordLength = coordBytesForCurve(keyExchangeCurve);
-    const yCoordStart = 1 + coordLength;
-    const yCoordEnd = yCoordStart + coordLength;
-    h.writeBytes(publicKey.subarray(1, yCoordStart));
-    h.comment("x coordinate");
-    h.writeBytes(publicKey.subarray(yCoordStart, yCoordEnd));
-    h.comment("y coordinate");
-  } else {
-    h.writeBytes(publicKey);
+  for (const curve of keyExchangeCurves) {
+    const { rawPublicKey } = keys[curve];
+    h.writeUint16(groupCodeForCurve(curve), `${curve} key share ([RFC 8446 \xA74.2.7](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.7))`);
+    const endKeyShare = h.writeLengthUint16("key share");
+    if (isMontgomeryCurve(curve)) {
+      h.writeBytes(rawPublicKey);
+      h.comment("u coordinate ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 7748 \xA75](https://datatracker.ietf.org/doc/html/rfc7748#section-5))");
+    } else if (1) {
+      h.writeUint8(rawPublicKey[0], "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
+      const coordLength = coordBytesForCurve(curve);
+      const yCoordStart = 1 + coordLength;
+      const yCoordEnd = yCoordStart + coordLength;
+      h.writeBytes(rawPublicKey.subarray(1, yCoordStart));
+      h.comment("x coordinate");
+      h.writeBytes(rawPublicKey.subarray(yCoordStart, yCoordEnd));
+      h.comment("y coordinate");
+    } else {
+      h.writeBytes(rawPublicKey);
+    }
+    endKeyShare();
   }
-  endKeyShare();
   endKeyShares();
   endKeyShareExt();
   endExtensions();
@@ -1429,50 +1490,9 @@ async function makeClientHello(host, publicKey, sessionId, useSNI = true, protoc
   return h;
 }
 
-// src/tls/aesgcm.ts
-var cipherForCode = (code) => ({ 4865: "TLS_AES_128_GCM_SHA256", 4866: "TLS_AES_256_GCM_SHA384" })[code];
-var hashBitsForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 256, TLS_AES_256_GCM_SHA384: 384 })[cipher];
-var keyBytesForCipher = (cipher) => ({ TLS_AES_128_GCM_SHA256: 16, TLS_AES_256_GCM_SHA384: 32 })[cipher];
-var Crypter = class {
-  constructor(mode, key, initialIv) {
-    __publicField(this, "mode", mode);
-    __publicField(this, "key", key);
-    __publicField(this, "initialIv", initialIv);
-    __publicField(this, "recordsProcessed", 0n);
-    __publicField(this, "priorPromise", Promise.resolve(new Uint8Array()));
-  }
-  // The `Promise`s returned by successive calls to this function always resolve in sequence,
-  // which is not true for `processUnsequenced` in Node (even if it seems to be in browsers)
-  async process(data, authTagLength, additionalData) {
-    return this.sequence(this.processUnsequenced(data, authTagLength, additionalData));
-  }
-  async sequence(promise) {
-    const sequenced = this.priorPromise.then(() => promise);
-    this.priorPromise = sequenced;
-    return sequenced;
-  }
-  // data is plainText for encrypt, concat(ciphertext, authTag) for decrypt
-  async processUnsequenced(data, authTagByteLength, additionalData) {
-    const recordIndex = this.recordsProcessed;
-    this.recordsProcessed += 1n;
-    const iv = this.initialIv.slice();
-    const ivLength = BigInt(iv.length);
-    const lastIndex = ivLength - 1n;
-    for (let i = 0n; i < ivLength; i++) {
-      const shifted = recordIndex >> (i << 3n);
-      if (shifted === 0n) break;
-      iv[Number(lastIndex - i)] ^= Number(shifted & 0xffn);
-    }
-    const authTagBitLength = authTagByteLength << 3;
-    const algorithm = { name: "AES-GCM", iv, tagLength: authTagBitLength, additionalData };
-    const resultBuffer = await cryptoProxy_default[this.mode](algorithm, this.key, data);
-    const result = new Uint8Array(resultBuffer);
-    return result;
-  }
-};
-
 // src/tls/parseServerHello.ts
-async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
+async function parseServerHello(h, sessionId) {
+  let keyExchangeCurve;
   let serverPublicKey;
   let tlsVersionSpecified;
   await h.expectUint8(2, "handshake type: server hello");
@@ -1538,14 +1558,19 @@ async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
         tlsVersionSpecified = true;
         break;
       case 51: {
-        const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
+        const curveCode = await h.readUint16();
+        keyExchangeCurve = curveForGroupCode(curveCode);
+        if (!keyExchangeCurve) throw new Error(`Unknown curve in key exchange: 0x${hexFromU8([curveCode >>> 8])}${hexFromU8([curveCode & 255])}`);
+        h.comment(`key share type: ${keyExchangeCurve}`);
         const keyCoordLength = coordBytesForCurve(keyExchangeCurve);
-        const keyShareExpectedLength = 1 + keyCoordLength + keyCoordLength;
-        await h.expectUint16(keyExchangeCode, `key share type: NIST ${keyExchangeCurve}`);
+        const keyShareExpectedLength = rawPublicKeyBytesForCurve(keyExchangeCurve);
         const [endKeyShare, keyShareRemaining] = await h.expectLengthUint16("key share");
         const keyShareLength = keyShareRemaining();
         if (keyShareLength !== keyShareExpectedLength) throw new Error(`Expected ${keyShareExpectedLength} bytes of key share, but got ${keyShareLength}`);
-        if (1) {
+        if (isMontgomeryCurve(keyExchangeCurve)) {
+          serverPublicKey = await h.readBytes(keyShareLength);
+          h.comment("u coordinate ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 7748 \xA75](https://datatracker.ietf.org/doc/html/rfc7748#section-5))");
+        } else if (1) {
           await h.expectUint8(4, "legacy point format: always 4, which means uncompressed ([RFC 8446 \xA74.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 \xA75.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))");
           const x = await h.readBytes(keyCoordLength);
           h.comment("x coordinate");
@@ -1566,8 +1591,8 @@ async function parseServerHello(h, sessionId, keyExchangeCurve = "P-256") {
   endExtensions();
   endServerHello();
   if (tlsVersionSpecified !== true) throw new Error("No TLS version provided");
-  if (serverPublicKey === void 0) throw new Error("No key provided");
-  return { cipher, serverPublicKey };
+  if (serverPublicKey === void 0 || keyExchangeCurve === void 0) throw new Error("No key provided");
+  return { cipher, keyExchangeCurve, serverPublicKey };
 }
 
 // src/util/asn1bytes.ts
@@ -2046,9 +2071,10 @@ async function hkdfExpandLabel(key, label, context, length, hashBits) {
 async function getHandshakeKeys(serverPublicKey, privateKey, hellos, keyExchangeCurve, hashBits, keyBytes) {
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
-  const publicKey = await cryptoProxy_default.importKey("raw", serverPublicKey, { name: "ECDH", namedCurve: keyExchangeCurve }, false, []);
+  const keyArg = keyArgForCurve(keyExchangeCurve);
+  const publicKey = await cryptoProxy_default.importKey("raw", serverPublicKey, keyArg, false, []);
   const sharedSecretBits = sharedSecretBitsForCurve(keyExchangeCurve);
-  const sharedSecretBuffer = await cryptoProxy_default.deriveBits({ name: "ECDH", public: publicKey }, privateKey, sharedSecretBits);
+  const sharedSecretBuffer = await cryptoProxy_default.deriveBits({ name: keyArg.name, public: publicKey }, privateKey, sharedSecretBits);
   const sharedSecret = new Uint8Array(sharedSecretBuffer);
   log(...highlightColonList("shared secret (via ECDH): " + hexFromU8(sharedSecret)));
   const hellosHashBuffer = await cryptoProxy_default.digest(`SHA-${hashBits}`, hellos);
@@ -2738,28 +2764,46 @@ async function parseEncryptedHandshake(host, hs, serverSecret, hellos, cipher, r
 }
 
 // src/tls/startTls.ts
-async function startTls(host, rootCertsDatabase, networkRead, networkWrite, { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData, keyExchangeCurve } = {}) {
+async function startTls(host, rootCertsDatabase, networkRead, networkWrite, { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData, keyExchangeCurves, ciphers } = {}) {
   useSNI ?? (useSNI = true);
   requireServerTlsExtKeyUsage ?? (requireServerTlsExtKeyUsage = true);
   requireDigitalSigKeyUsage ?? (requireDigitalSigKeyUsage = true);
-  keyExchangeCurve ?? (keyExchangeCurve = "P-256");
+  keyExchangeCurves ?? (keyExchangeCurves = curvesStrongestFirst);
+  ciphers ?? (ciphers = ciphersStrongestFirst);
   if (typeof rootCertsDatabase === "string") rootCertsDatabase = await TrustedCert.databaseFromPEM(rootCertsDatabase);
-  const ecdhKeys = await cryptoProxy_default.generateKey({ name: "ECDH", namedCurve: keyExchangeCurve }, true, ["deriveKey", "deriveBits"]);
-  const rawPublicKeyBuffer = await cryptoProxy_default.exportKey("raw", ecdhKeys.publicKey);
-  const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
-  if (1) {
-    const privateKeyJWK = await cryptoProxy_default.exportKey("jwk", ecdhKeys.privateKey);
-    const bits = privateKeyBitsForCurve(keyExchangeCurve);
-    log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve [${keyExchangeCurve}](https://neuromancer.sk/std/nist/${keyExchangeCurve}). The private key, d, is simply a ${bits}-bit integer picked at random:`);
-    log(...highlightColonList("d: " + hexFromU8(fromBase64(privateKeyJWK.d, { alphabet: "base64url" }))));
-    log("The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It\u2019s identified by coordinates x and y.");
-    log(...highlightColonList("x: " + hexFromU8(fromBase64(privateKeyJWK.x, { alphabet: "base64url" }))));
-    log(...highlightColonList("y: " + hexFromU8(fromBase64(privateKeyJWK.y, { alphabet: "base64url" }))));
+  const offeredKeys = {};
+  let keylogged = false;
+  for (const curve of keyExchangeCurves) {
+    const keypair = await cryptoProxy_default.generateKey(keyArgForCurve(curve), true, ["deriveKey", "deriveBits"]);
+    const rawPublicKeyBuffer = await cryptoProxy_default.exportKey("raw", keypair.publicKey);
+    const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
+    offeredKeys[curve] = { keypair, rawPublicKey };
+    if (!keylogged) {
+      const privateKeyJWK = await cryptoProxy_default.exportKey("jwk", keypair.privateKey);
+      const bits = privateKeyBitsForCurve(curve);
+      log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve ${curve}. The private key, d, is simply a ${bits}-bit integer picked at random:`);
+      log(...highlightColonList("d: " + hexFromU8(fromBase64(privateKeyJWK.d, { alphabet: "base64url" }))));
+      if (isMontgomeryCurve(curve)) {
+        log("The public key is [derived from d and a base point](https://curves.xargs.org). For X25519, only its u coordinate is needed:");
+        log(...highlightColonList("u: " + hexFromU8(fromBase64(privateKeyJWK.x, { alphabet: "base64url" }))));
+      } else {
+        log("The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It\u2019s identified by coordinates x and y.");
+        log(...highlightColonList("x: " + hexFromU8(fromBase64(privateKeyJWK.x, { alphabet: "base64url" }))));
+        log(...highlightColonList("y: " + hexFromU8(fromBase64(privateKeyJWK.y, { alphabet: "base64url" }))));
+      }
+      keylogged = true;
+    }
   }
-  log("Now we have a public/private key pair, we can start the TLS handshake by sending a client hello message ([source](https://github.com/jawj/subtls/blob/main/src/tls/makeClientHello.ts)). This includes the public key:");
+  if (1) {
+    const remainingCurves = keyExchangeCurves.slice(1);
+    if (remainingCurves.length > 0) {
+      log(`We generate public/private key pairs in the same way for the other curves we\u2019ll offer: ${remainingCurves.join(", ")}.`);
+    }
+  }
+  log("Now we have one or more public/private key pairs, we can start the TLS handshake by sending a client hello message ([source](https://github.com/jawj/subtls/blob/main/src/tls/makeClientHello.ts)). This includes the public key(s):");
   const sessionId = new Uint8Array(32);
   await getRandomValues(sessionId);
-  const clientHello = await makeClientHello(host, rawPublicKey, sessionId, useSNI, protocolsForALPN, keyExchangeCurve);
+  const clientHello = await makeClientHello(host, offeredKeys, sessionId, useSNI, protocolsForALPN, keyExchangeCurves, ciphers);
   log(...highlightBytes(clientHello.commentedString(), "#8cc" /* client */));
   const clientHelloData = clientHello.array();
   const initialData = writePreData ? concat(writePreData, clientHelloData) : clientHelloData;
@@ -2771,8 +2815,10 @@ async function startTls(host, rootCertsDatabase, networkRead, networkWrite, { us
     log(...highlightBytes(hexFromU8(receivedPreData) + "  " + commentPreData, "#88c" /* server */));
   }
   const serverHello = bytesFromTlsRecords(networkRead, 22 /* Handshake */);
-  const { serverPublicKey, cipher } = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
+  const { serverPublicKey, cipher, keyExchangeCurve } = await parseServerHello(serverHello, sessionId);
   log(appendLog, ...highlightBytes(serverHello.commentedString(false), "#88c" /* server */));
+  const ecdhKeys = offeredKeys[keyExchangeCurve]?.keypair;
+  if (ecdhKeys === void 0) throw new Error("No key share matched offered curves");
   log("For the benefit of badly-written middleboxes that are following along expecting TLS 1.2, the server sends us a meaningless cipher change record:");
   const ccipher = bytesFromTlsRecords(networkRead, 20 /* ChangeCipherSpec */);
   await ccipher.expectUint8(1, "dummy ChangeCipherSpec payload (middlebox compatibility)");
@@ -2921,8 +2967,7 @@ async function postgres(urlStr, transportFactory, rootCertsPromise2, pipelinedPa
   const { read: readChunk, write, userCert } = await startTls(host, rootCerts, transport.read, transport.write, {
     useSNI: !pipelinedPasswordAuth,
     requireServerTlsExtKeyUsage: false,
-    requireDigitalSigKeyUsage: false,
-    keyExchangeCurve: "P-384"
+    requireDigitalSigKeyUsage: false
   });
   const readQueue = new LazyReadFunctionReadQueue(readChunk);
   const read = readQueue.read.bind(readQueue);

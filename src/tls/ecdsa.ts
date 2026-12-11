@@ -4,12 +4,22 @@ import { ASN1Bytes } from '../util/asn1bytes';
 import { universalTypeInteger } from './certUtils';
 import cs from '../util/cryptoProxy';
 
-export type CurveName = 'P-256' | 'P-384';
+export type CurveName = 'P-256' | 'P-384' | 'X25519';
 
-export const groupCodeForCurve = (curve: CurveName) => ({ 'P-256': 0x0017, 'P-384': 0x0018 }[curve]);
-export const privateKeyBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'P-384': 384 }[curve]);
-export const sharedSecretBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'P-384': 384 }[curve]);
-export const coordBytesForCurve = (curve: CurveName) => ({ 'P-256': 32, 'P-384': 48 }[curve]);
+export const curvesStrongestFirst: CurveName[] = ['P-384', 'X25519', 'P-256'];
+export const keyArgForCurve = (curve: CurveName) => ({
+  'P-256': { name: 'ECDH', namedCurve: 'P-256' },
+  'P-384': { name: 'ECDH', namedCurve: 'P-384' },
+  'X25519': { name: 'X25519' },
+}[curve]);
+export const groupCodeForCurve = (curve: CurveName) => ({ 'P-256': 0x0017, 'P-384': 0x0018, 'X25519': 0x001d }[curve]);
+export const curveForGroupCode = (code: number) => ({ 0x0017: 'P-256', 0x0018: 'P-384', 0x001d: 'X25519' }[code] as CurveName | undefined);
+export const privateKeyBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'X25519': 256, 'P-384': 384 }[curve]);
+export const sharedSecretBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'X25519': 256, 'P-384': 384 }[curve]);
+export const coordBytesForCurve = (curve: CurveName) => ({ 'P-256': 32, 'X25519': 32, 'P-384': 48 }[curve]);
+export const isMontgomeryCurve = (curve: CurveName) => curve === 'X25519';
+// NIST curves: 0x04 + x + y (uncompressed point); X25519: just the 32-byte u-coordinate (RFC 7748 §5)
+export const rawPublicKeyBytesForCurve = (curve: CurveName) => isMontgomeryCurve(curve) ? coordBytesForCurve(curve) : 1 + 2 * coordBytesForCurve(curve);
 
 export async function ecdsaVerify(
   sb: ASN1Bytes /* signature */,

@@ -2,9 +2,10 @@ import { concat, equal } from '../util/array';
 import { Bytes } from '../util/bytes';
 import { hexFromU8 } from '../util/hex';
 import { cipherForCode } from './aesgcm';
-import { coordBytesForCurve, groupCodeForCurve, type CurveName } from './ecdsa';
+import { coordBytesForCurve, curveForGroupCode, isMontgomeryCurve, rawPublicKeyBytesForCurve, type CurveName } from './ecdsa';
 
-export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, keyExchangeCurve: CurveName = 'P-256') {
+export default async function parseServerHello(h: Bytes, sessionId: Uint8Array) {
+  let keyExchangeCurve: CurveName | undefined;
   let serverPublicKey;
   let tlsVersionSpecified;
 
@@ -51,15 +52,21 @@ export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, 
         break;
 
       case 0x0033: {
-        const keyExchangeCode = groupCodeForCurve(keyExchangeCurve);
-        const keyCoordLength = coordBytesForCurve(keyExchangeCurve);
-        const keyShareExpectedLength = 1 + keyCoordLength + keyCoordLength;
+        const curveCode = await h.readUint16();
+        keyExchangeCurve = curveForGroupCode(curveCode);
+        if (!keyExchangeCurve) throw new Error(`Unknown curve in key exchange: 0x${hexFromU8([curveCode >>> 8])}${hexFromU8([curveCode & 0xff])}`);
+        chatty && h.comment(`key share type: ${keyExchangeCurve}`);
 
-        await h.expectUint16(keyExchangeCode, chatty && `key share type: NIST ${keyExchangeCurve}`);
+        const keyCoordLength = coordBytesForCurve(keyExchangeCurve);
+        const keyShareExpectedLength = rawPublicKeyBytesForCurve(keyExchangeCurve);
+
         const [endKeyShare, keyShareRemaining] = await h.expectLengthUint16('key share');
         const keyShareLength = keyShareRemaining();
         if (keyShareLength !== keyShareExpectedLength) throw new Error(`Expected ${keyShareExpectedLength} bytes of key share, but got ${keyShareLength}`);
-        if (chatty) {
+        if (isMontgomeryCurve(keyExchangeCurve)) {
+          serverPublicKey = await h.readBytes(keyShareLength);
+          chatty && h.comment('u coordinate ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 7748 §5](https://datatracker.ietf.org/doc/html/rfc7748#section-5))');
+        } else if (chatty) {
           await h.expectUint8(4, 'legacy point format: always 4, which means uncompressed ([RFC 8446 §4.2.8.2](https://datatracker.ietf.org/doc/html/rfc8446#section-4.2.8.2) and [RFC 8422 §5.4.1](https://datatracker.ietf.org/doc/html/rfc8422#section-5.4.1))');
           const x = await h.readBytes(keyCoordLength);
           h.comment('x coordinate');
@@ -86,7 +93,7 @@ export default async function parseServerHello(h: Bytes, sessionId: Uint8Array, 
   endServerHello();
 
   if (tlsVersionSpecified !== true) throw new Error('No TLS version provided');
-  if (serverPublicKey === undefined) throw new Error('No key provided');
+  if (serverPublicKey === undefined || keyExchangeCurve === undefined) throw new Error('No key provided');
 
-  return { cipher, serverPublicKey };
+  return { cipher, keyExchangeCurve, serverPublicKey };
 }

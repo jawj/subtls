@@ -3,7 +3,7 @@ import { log } from '../presentation/log';
 import { highlightColonList } from '../presentation/highlights';
 import cs from '../util/cryptoProxy';
 import { hkdfExtract, hkdfExpandLabel } from './hkdf';
-import { type CurveName, sharedSecretBitsForCurve } from './ecdsa';
+import { type CurveName, keyArgForCurve, sharedSecretBitsForCurve } from './ecdsa';
 
 export async function getHandshakeKeys(
   serverPublicKey: Uint8Array<ArrayBuffer>,
@@ -16,9 +16,10 @@ export async function getHandshakeKeys(
   const hashBytes = hashBits >>> 3;
   const zeroKey = new Uint8Array(hashBytes);
 
-  const publicKey = await cs.importKey('raw', serverPublicKey, { name: 'ECDH', namedCurve: keyExchangeCurve }, false /* extractable */, []);
+  const keyArg = keyArgForCurve(keyExchangeCurve);
+  const publicKey = await cs.importKey('raw', serverPublicKey, keyArg, false /* extractable */, []);
   const sharedSecretBits = sharedSecretBitsForCurve(keyExchangeCurve);
-  const sharedSecretBuffer = await cs.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, sharedSecretBits);
+  const sharedSecretBuffer = await cs.deriveBits({ name: keyArg.name, public: publicKey }, privateKey, sharedSecretBits);
   const sharedSecret = new Uint8Array(sharedSecretBuffer);
   chatty && log(...highlightColonList('shared secret (via ECDH): ' + hexFromU8(sharedSecret)));
 

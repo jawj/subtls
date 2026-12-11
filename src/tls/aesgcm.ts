@@ -2,6 +2,7 @@ import cs from '../util/cryptoProxy';
 
 export type CipherName = 'TLS_AES_256_GCM_SHA384' | 'TLS_AES_128_GCM_SHA256';
 
+export const ciphersStrongestFirst: CipherName[] = ['TLS_AES_256_GCM_SHA384', 'TLS_AES_128_GCM_SHA256'];
 export const codeForCipher = (cipher: CipherName) => ({ TLS_AES_128_GCM_SHA256: 0x1301, TLS_AES_256_GCM_SHA384: 0x1302 }[cipher]);
 export const cipherForCode = (code: number) => ({ 0x1301: 'TLS_AES_128_GCM_SHA256', 0x1302: 'TLS_AES_256_GCM_SHA384' }[code] as CipherName);
 export const hashBitsForCipher = (cipher: CipherName) => ({ TLS_AES_128_GCM_SHA256: 256, TLS_AES_256_GCM_SHA384: 384 }[cipher] as 256 | 384);

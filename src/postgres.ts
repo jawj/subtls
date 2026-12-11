@@ -69,7 +69,6 @@ export async function postgres(
     useSNI: !pipelinedPasswordAuth,
     requireServerTlsExtKeyUsage: false,
     requireDigitalSigKeyUsage: false,
-    keyExchangeCurve: 'P-384',
   });
 
   const readQueue = new LazyReadFunctionReadQueue(readChunk);

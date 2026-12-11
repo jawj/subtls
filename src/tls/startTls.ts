@@ -5,7 +5,7 @@ import { bytesFromEncryptedTlsRecords, bytesFromTlsRecords, makeEncryptedTlsReco
 import { RecordType } from './tlsRecordUtils';
 import { getApplicationKeys, getHandshakeKeys } from './keys';
 import { hkdfExpandLabel } from './hkdf';
-import { Crypter, hashBitsForCipher, keyBytesForCipher } from './aesgcm';
+import { type CipherName, ciphersStrongestFirst, Crypter, hashBitsForCipher, keyBytesForCipher } from './aesgcm';
 import { parseEncryptedHandshake } from './parseEncryptedHandshake';
 import { Bytes } from '../util/bytes';
 import { concat, equal } from '../util/array';
@@ -16,14 +16,16 @@ import { log, appendLog } from '../presentation/log';
 import { TrustedCert, type RootCertsDatabase } from './cert';
 import cs from '../util/cryptoProxy';
 import { getRandomValues } from '../util/cryptoRandom';
-import { privateKeyBitsForCurve, type CurveName } from './ecdsa';
+import { curvesStrongestFirst, isMontgomeryCurve, keyArgForCurve,privateKeyBitsForCurve, type CurveName } from './ecdsa';
+
+export type Keys = Partial<Record<CurveName, { keypair: CryptoKeyPair, rawPublicKey: Uint8Array<ArrayBuffer> }>>;
 
 export async function startTls(
   host: string,
   rootCertsDatabase: RootCertsDatabase | string,
   networkRead: (bytes: number) => Promise<Uint8Array<ArrayBuffer> | undefined>,
   networkWrite: (data: Uint8Array<ArrayBuffer>) => void,
-  { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData, keyExchangeCurve }: {
+  { useSNI, protocolsForALPN, requireServerTlsExtKeyUsage, requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData, keyExchangeCurves, ciphers }: {
     useSNI?: boolean,
     protocolsForALPN?: string[],
     requireServerTlsExtKeyUsage?: boolean,
@@ -31,37 +33,57 @@ export async function startTls(
     writePreData?: Uint8Array<ArrayBuffer>,
     expectPreData?: Uint8Array<ArrayBuffer>,
     commentPreData?: string,
-    keyExchangeCurve?: CurveName,
+    keyExchangeCurves?: CurveName[],
+    ciphers?: CipherName[],
   } = {}
 ) {
   useSNI ??= true;
   requireServerTlsExtKeyUsage ??= true;
   requireDigitalSigKeyUsage ??= true;
-  keyExchangeCurve ??= 'P-256';
+  keyExchangeCurves ??= curvesStrongestFirst;
+  ciphers ??= ciphersStrongestFirst;
 
   if (typeof rootCertsDatabase === 'string') rootCertsDatabase = await TrustedCert.databaseFromPEM(rootCertsDatabase);
 
-  const ecdhKeys = await cs.generateKey({ name: 'ECDH', namedCurve: keyExchangeCurve }, true, ['deriveKey', 'deriveBits']);
-  const rawPublicKeyBuffer = await cs.exportKey('raw', ecdhKeys.publicKey);
-  const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
+  const offeredKeys: Keys = {};
+  let keylogged = false;
+  for (const curve of keyExchangeCurves) {
+    const keypair = await cs.generateKey(keyArgForCurve(curve), true, ['deriveKey', 'deriveBits']) as CryptoKeyPair;
+    const rawPublicKeyBuffer = await cs.exportKey('raw', keypair.publicKey);
+    const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
+    offeredKeys[curve] = { keypair, rawPublicKey };
 
-  if (chatty) {
-    const privateKeyJWK = await cs.exportKey('jwk', ecdhKeys.privateKey);
-    const bits = privateKeyBitsForCurve(keyExchangeCurve);
-    log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve [${keyExchangeCurve}](https://neuromancer.sk/std/nist/${keyExchangeCurve}). The private key, d, is simply a ${bits}-bit integer picked at random:`);
-    log(...highlightColonList('d: ' + hexFromU8(fromBase64(privateKeyJWK.d!, { alphabet: 'base64url' }))));
-    log('The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It’s identified by coordinates x and y.');
-    log(...highlightColonList('x: ' + hexFromU8(fromBase64(privateKeyJWK.x!, { alphabet: 'base64url' }))));
-    log(...highlightColonList('y: ' + hexFromU8(fromBase64(privateKeyJWK.y!, { alphabet: 'base64url' }))));
+    if (chatty && !keylogged) {
+      const privateKeyJWK = await cs.exportKey('jwk', keypair.privateKey);
+      const bits = privateKeyBitsForCurve(curve);
+      log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve ${curve}. The private key, d, is simply a ${bits}-bit integer picked at random:`);
+      log(...highlightColonList('d: ' + hexFromU8(fromBase64(privateKeyJWK.d!, { alphabet: 'base64url' }))));
+      if (isMontgomeryCurve(curve)) {
+        log('The public key is [derived from d and a base point](https://curves.xargs.org). For X25519, only its u coordinate is needed:');
+        log(...highlightColonList('u: ' + hexFromU8(fromBase64(privateKeyJWK.x!, { alphabet: 'base64url' }))));
+      } else {
+        log('The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It’s identified by coordinates x and y.');
+        log(...highlightColonList('x: ' + hexFromU8(fromBase64(privateKeyJWK.x!, { alphabet: 'base64url' }))));
+        log(...highlightColonList('y: ' + hexFromU8(fromBase64(privateKeyJWK.y!, { alphabet: 'base64url' }))));
+      }
+      keylogged = true;
+    }
   }
 
-  chatty && log('Now we have a public/private key pair, we can start the TLS handshake by sending a client hello message ([source](https://github.com/jawj/subtls/blob/main/src/tls/makeClientHello.ts)). This includes the public key:');
+  if (chatty) {
+    const remainingCurves = keyExchangeCurves.slice(1);
+    if (remainingCurves.length > 0) {
+      log(`We generate public/private key pairs in the same way for the other curves we’ll offer: ${remainingCurves.join(', ')}.`);
+    }
+  }
+
+  chatty && log('Now we have one or more public/private key pairs, we can start the TLS handshake by sending a client hello message ([source](https://github.com/jawj/subtls/blob/main/src/tls/makeClientHello.ts)). This includes the public key(s):');
 
   // client hello
   const sessionId = new Uint8Array(32);
   await getRandomValues(sessionId);
 
-  const clientHello = await makeClientHello(host, rawPublicKey, sessionId, useSNI, protocolsForALPN, keyExchangeCurve);
+  const clientHello = await makeClientHello(host, offeredKeys, sessionId, useSNI, protocolsForALPN, keyExchangeCurves, ciphers);
   chatty && log(...highlightBytes(clientHello.commentedString(), LogColours.client));
   const clientHelloData = clientHello.array();
   const initialData = writePreData ? concat(writePreData, clientHelloData) : clientHelloData;
@@ -76,8 +98,11 @@ export async function startTls(
 
   // parse server hello
   const serverHello = bytesFromTlsRecords(networkRead, RecordType.Handshake);
-  const { serverPublicKey, cipher } = await parseServerHello(serverHello, sessionId, keyExchangeCurve);
+  const { serverPublicKey, cipher, keyExchangeCurve } = await parseServerHello(serverHello, sessionId);
   chatty && log(appendLog, ...highlightBytes(serverHello.commentedString(false), LogColours.server));
+
+  const ecdhKeys = offeredKeys[keyExchangeCurve]?.keypair;
+  if (ecdhKeys === undefined) throw new Error('No key share matched offered curves');
 
   // parse dummy cipher change
   chatty && log('For the benefit of badly-written middleboxes that are following along expecting TLS 1.2, the server sends us a meaningless cipher change record:');
