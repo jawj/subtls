@@ -1298,6 +1298,7 @@ var cryptoProxy_default = new Proxy({}, {
 
 // src/tls/ecdsa.ts
 var groupCodeForCurve = (curve) => ({ "P-256": 23, "P-384": 24 })[curve];
+var privateKeyBitsForCurve = (curve) => ({ "P-256": 256, "P-384": 384 })[curve];
 var sharedSecretBitsForCurve = (curve) => ({ "P-256": 256, "P-384": 384 })[curve];
 var coordBytesForCurve = (curve) => ({ "P-256": 32, "P-384": 48 })[curve];
 async function ecdsaVerify(sb, publicKey, signedData, namedCurve, hash) {
@@ -2740,7 +2741,7 @@ async function startTls(host, rootCertsDatabase, networkRead, networkWrite, { us
   const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
   if (1) {
     const privateKeyJWK = await cryptoProxy_default.exportKey("jwk", ecdhKeys.privateKey);
-    const bits = keyExchangeCurve === "P-384" ? 384 : 256;
+    const bits = privateKeyBitsForCurve(keyExchangeCurve);
     log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve [${keyExchangeCurve}](https://neuromancer.sk/std/nist/${keyExchangeCurve}). The private key, d, is simply a ${bits}-bit integer picked at random:`);
     log(...highlightColonList("d: " + hexFromU8(fromBase64(privateKeyJWK.d, { alphabet: "base64url" }))));
     log("The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It\u2019s identified by coordinates x and y.");

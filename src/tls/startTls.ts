@@ -16,7 +16,7 @@ import { log, appendLog } from '../presentation/log';
 import { TrustedCert, type RootCertsDatabase } from './cert';
 import cs from '../util/cryptoProxy';
 import { getRandomValues } from '../util/cryptoRandom';
-import { type CurveName } from './ecdsa';
+import { privateKeyBitsForCurve, type CurveName } from './ecdsa';
 
 export async function startTls(
   host: string,
@@ -47,7 +47,7 @@ export async function startTls(
 
   if (chatty) {
     const privateKeyJWK = await cs.exportKey('jwk', ecdhKeys.privateKey);
-    const bits = keyExchangeCurve === 'P-384' ? 384 : 256;
+    const bits = privateKeyBitsForCurve(keyExchangeCurve);
     log(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Diffie%E2%80%93Hellman) key pair using curve [${keyExchangeCurve}](https://neuromancer.sk/std/nist/${keyExchangeCurve}). The private key, d, is simply a ${bits}-bit integer picked at random:`);
     log(...highlightColonList('d: ' + hexFromU8(fromBase64(privateKeyJWK.d!, { alphabet: 'base64url' }))));
     log('The public key is a point on the curve. The point is [derived from d and a base point](https://curves.xargs.org). It’s identified by coordinates x and y.');

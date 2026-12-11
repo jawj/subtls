@@ -2650,7 +2650,7 @@ requireDigitalSigKeyUsage, writePreData, expectPreData, commentPreData, keyExcha
   const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
   if (0) {
     const privateKeyJWK = await cryptoProxy_default.exportKey("jwk", ecdhKeys.privateKey);
-    const bits = keyExchangeCurve === "P-384" ? 384 : 256;
+    const bits = privateKeyBitsForCurve(keyExchangeCurve);
     log7(`We begin the TLS connection by generating an [ECDH](https://en.wikipedia.org/wiki/Elliptic-curve_Dif\
 fie%E2%80%93Hellman) key pair using curve [${keyExchangeCurve}](https://neuromancer.sk/std/nist/${keyExchangeCurve}\
 ). The private key, d, is simply a ${bits}-bit integer picked at random:`);

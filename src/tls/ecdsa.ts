@@ -7,6 +7,7 @@ import cs from '../util/cryptoProxy';
 export type CurveName = 'P-256' | 'P-384';
 
 export const groupCodeForCurve = (curve: CurveName) => ({ 'P-256': 0x0017, 'P-384': 0x0018 }[curve]);
+export const privateKeyBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'P-384': 384 }[curve]);
 export const sharedSecretBitsForCurve = (curve: CurveName) => ({ 'P-256': 256, 'P-384': 384 }[curve]);
 export const coordBytesForCurve = (curve: CurveName) => ({ 'P-256': 32, 'P-384': 48 }[curve]);
 
