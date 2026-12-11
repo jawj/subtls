@@ -64,7 +64,7 @@ This code really needs auditing and testing. As a start, it's a shame that https
 
 Things that would be nice to see in SubtleCrypto in future:
 
-* Support for Curve25519 and x448, and for ChaCha20 and Poly1305.
+* Support for X448, and for ChaCha20 and Poly1305.
 * Digest streams. These can save memory and CPU. Cloudflare have already noticed this and added [non-standardised support](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/#constructors).
 * Better documentation and more examples!
 
